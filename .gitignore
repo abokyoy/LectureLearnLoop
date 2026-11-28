@@ -33,3 +33,6 @@ server/tests/r9_out.txt
 
 # 脚本误生成的 0 字节垃圾文件
 /server/None
+
+# 外部克隆的技能参考库（teachable-figures 等，MIT/CC BY，可随时重拉，不入库）
+skills/

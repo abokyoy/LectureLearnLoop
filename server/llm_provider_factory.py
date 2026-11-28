@@ -6,6 +6,7 @@ LLM提供商工厂 - 统一管理所有LLM调用
 """
 
 import logging
+import re
 import requests
 import json
 import time
@@ -74,6 +75,97 @@ def _collect_openai_sse(response) -> tuple[str, Dict[str, Any]]:
         if piece:
             parts.append(piece)
     return "".join(parts).strip(), usage_data
+
+
+# —— 报错诚实化公共函数（注册制，2026-11-17 用户裁定：是什么错就报什么错）——
+_SECRET_PATTERNS = (
+    r"(?i)\b(?:sk|pk|key|token)[_\-][A-Za-z0-9_\-]{8,}",   # sk-xxx / sk-proj-xxx / token_xxx
+    r"\b[0-9a-fA-F]{16,}(?:\.[0-9a-zA-Z]{4,})+",           # 智谱形态 32hex.16hex
+)
+
+
+def _mask_secret(s: str) -> str:
+    """上游原文透传前掩码疑似密钥（GLM/OpenAI 形态），防 key 泄入 UI 与日志。"""
+    for p in _SECRET_PATTERNS:
+        s = re.sub(p, "****", s)
+    return s
+
+
+def _safe_resp_text(response) -> str:
+    """response.text 本身可抛（解码错/隧道半程断）；诚实化路径不得再抛二次异常。"""
+    try:
+        return response.text or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _extract_api_error_raw(response) -> str:
+    try:
+        data = response.json()
+    except Exception:  # noqa: BLE001 非 JSON 体直接取文本
+        return _safe_resp_text(response)
+    if isinstance(data, dict):
+        err = data.get("error")
+        if isinstance(err, dict):
+            if err.get("message"):
+                return str(err.get("message"))
+            if err.get("code"):  # 智谱风格只有 code 时兜底
+                return str(err.get("code"))
+        if isinstance(err, str) and err:
+            return err
+        for k in ("message", "msg", "error_msg"):
+            v = data.get(k)
+            if isinstance(v, str) and v:
+                return v
+    return _safe_resp_text(response)
+
+
+def _extract_api_error(response) -> str:
+    """从非 2xx 响应体提取上游真实错误说明：error.message / error.code /
+    顶层 message,msg,error_msg / 非 JSON 取文本（Cloudflare HTML 剥标签折叠空白）；
+    出口统一掩码并截 200 字符。"""
+    raw = re.sub(r"(?s)<[^>]+>", " ", _extract_api_error_raw(response))
+    raw = re.sub(r"\s+", " ", raw).strip()
+    return _mask_secret(raw)[:200]
+
+
+_ERR_DEFAULTS = {
+    401: " - API Key无效",
+    402: " - 模型账户余额不足，请充值后重试",
+    403: " - 无权限或配额受限",
+    429: " - 调用频率/配额超限，请稍后重试",
+    530: " - 模型服务节点不可达（端点宕机或已失效）",
+}
+
+
+def _friendly_api_error(name: str, response, extra: dict | None = None) -> str:
+    """统一组装「提供商名 + HTTP 状态 + 专类人话 + 上游原文」的诚实报错。
+    显式状态码优先，状态码未分级时才用文本启发式（防 429/402 体中提到
+    “API Key”被误定性为 Key 无效，CodeReview Major#1）。"""
+    detail = _extract_api_error(response)
+    msg = f"{name} API调用失败: HTTP {response.status_code}"
+    low = detail.lower()
+    code = response.status_code
+    kind = 0
+    if code in (401, 402, 403, 429):
+        kind = code
+    elif 520 <= code <= 530:
+        kind = 530
+    elif ("invalid api key" in low or "incorrect api key" in low
+            or "unauthorized" in low or "authentication" in low
+            or ("api key" in low and ("无效" in detail or "过期" in detail))):
+        kind = 401
+    elif "insufficient balance" in low or "余额" in detail:
+        kind = 402
+    elif "rate limit" in low or "quota" in low or "限流" in detail:
+        kind = 429
+    elif "origin" in low:
+        kind = 530
+    if kind:
+        msg += (extra or {}).get(kind, _ERR_DEFAULTS[kind])
+    if detail and detail not in msg:
+        msg += f"（上游返回: {detail}）"
+    return msg
 
 
 class LLMProvider:
@@ -404,11 +496,10 @@ class GLMProvider(LLMProvider):
             record_first_byte(call_id)
 
             if not response.ok:
-                error_msg = f"GLM API调用失败: HTTP {response.status_code}"
-                if response.status_code == 401:
-                    error_msg += " - API Key无效（注意 Coding Plan Key 与标准 API Key 互不通用）"
-                elif response.status_code == 429:
-                    error_msg += " - Coding Plan 速率/配额限制"
+                # 诚实化（2026-11-17）：Coding Plan 专属语义 + 上游原文透传
+                error_msg = _friendly_api_error("GLM", response, extra={
+                    401: " - API Key无效（注意 Coding Plan Key 与标准 API Key 互不通用）",
+                    429: " - Coding Plan 速率/配额限制"})
                 self.logger.error(error_msg)
                 raise Exception(error_msg)
 
@@ -516,11 +607,8 @@ class DeepSeekProvider(LLMProvider):
                 record_first_byte(call_id)
             
             if not response.ok:
-                error_msg = f"DeepSeek API调用失败: HTTP {response.status_code}"
-                if response.status_code == 401:
-                    error_msg += " - API Key无效"
-                elif response.status_code == 403:
-                    error_msg += " - API配额不足或权限不够"
+                # 诚实化（2026-11-17）：透传上游真实错误，余额不足就写余额不足
+                error_msg = _friendly_api_error("DeepSeek", response)
                 self.logger.error(error_msg)
                 raise Exception(error_msg)
             

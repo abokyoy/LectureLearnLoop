@@ -25,6 +25,8 @@ def balance():
         "recharge_text": credits.get_config_value("credits_recharge_text"),
         "recharge_url": credits.get_config_value("credits_recharge_url"),
         "credits_per_yuan": credits.get_number("credits_per_yuan", 100),
+        # 成本预估用（2026-11-17 M4）：前端生成前按字数估算积分需要汇率口径
+        "credits_token_ratio": credits.token_credit_ratio(),
         "is_admin": credits.is_admin_user(g.user_id),
     }})
 

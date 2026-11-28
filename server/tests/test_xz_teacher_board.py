@@ -16,6 +16,7 @@ import base64
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -36,9 +37,11 @@ import routes_micro_course as RMC  # noqa: E402
 from app import create_app  # noqa: E402
 from knowledge_management import DatabaseManager, PracticeRecordManager  # noqa: E402
 from services import board_explainer as BE  # noqa: E402
+from services import board_glyphs as BG  # noqa: E402
 from services import board_lesson as BL  # noqa: E402
 from services import board_plot as BP  # noqa: E402
 from services import lecture_board as LB  # noqa: E402
+from services import lesson_assets as LA  # noqa: E402
 from services import mcp_bridge as MB  # noqa: E402
 from services import xz_device as XD  # noqa: E402
 
@@ -302,7 +305,8 @@ class XzTeacherBoardTest(unittest.TestCase):
         tools = r["result"]["tools"]
         names = {t["name"] for t in tools}
         self.assertEqual(names, LB._TOOL_NAMES)
-        self.assertEqual(len(tools), 12)   # 十张板书工具 + 备课双工具（阶段四）
+        self.assertEqual(len(tools), 13)   # 十张板书工具 + 备课双工具 + 切图工具（G4）
+        self.assertIn("board_show_asset", names)
         self.assertIn("lesson_prepare", names)
         self.assertIn("lesson_list_preps", names)
         for t in tools:
@@ -493,6 +497,44 @@ class XzTeacherBoardTest(unittest.TestCase):
             "points": [{"v": 2, "label": "A"}],
             "intervals": [{"from": -1, "to": 3, "label": "解集"}]}})
         self.assertIn("numberline", t2)
+
+    def test_19a_ops_play_attached_for_convertible(self):
+        """表现统一轮（2026-11-24 裁定）：可转图型带逐笔剧本，实况文案改口径。"""
+        t = self.cloud.call_tool("board_draw", {
+            "title": "抛物线", "spec": {"plot_type": "function",
+                                        "curves": [{"expr": "x^2"}],
+                                        "marks": [{"name": "顶点",
+                                                   "curve": 0, "x": 0}]}})
+        self.assertIn("已画上黑板", t)
+        self.assertIn("黑墨水", t)                       # 逐笔图实况：别提颜色
+        self.assertIn("point=N 不闪动", t)                # 指认行为真话
+        d = [i for i in self._state(self.hA)["items"]
+             if i["kind"] == "plot"][-1]["data"]
+        play = d["ops_play"]
+        self.assertEqual(len(play["steps"]), 2)            # [动画主体, 空终帧]
+        self.assertTrue(play["ops"])
+        self.assertTrue(all(o["step"] == 0 for o in play["ops"]))
+
+    def test_19b_no_ops_play_for_reveal_and_stats(self):
+        """reveal 分步走 ECharts live 老路径；stats 不转——两者都不得带剧本。"""
+        t = self.cloud.call_tool("board_draw", {
+            "spec": {"plot_type": "numberline", "range": [0, 5],
+                     "points": [{"v": 1, "label": "A", "step": 1},
+                                {"v": 3, "label": "B", "step": 2}]},
+            "reveal": 1})
+        self.assertIn("只显示到第 1 步", t)
+        self.assertNotIn("黑墨水", t)
+        d = [i for i in self._state(self.hA)["items"]
+             if i["kind"] == "plot"][-1]["data"]
+        self.assertNotIn("ops_play", d)
+        t = self.cloud.call_tool("board_draw", {"spec": {
+            "plot_type": "stats", "shape": "bar",
+            "categories": ["甲", "乙"],
+            "series": [{"name": "产量", "values": [3, 5]}]}})
+        self.assertIn("已画上黑板", t)
+        d = [i for i in self._state(self.hA)["items"]
+             if i["kind"] == "plot"][-1]["data"]
+        self.assertNotIn("ops_play", d)
 
     def test_30_show_problem_suggests_plot_for_function(self):
         """五期 C 案：函数题写板返回追加建议图型行，三层结构（确认+状态行）不破坏。"""
@@ -950,6 +992,45 @@ class BoardPlotDslV4Test(unittest.TestCase):
                    "show": ["sec"]}, "sin/cos/tan")
         self._bad({"plot_type": "unitcircle", "angles": [1, 2, 3, 4, 5]})
 
+    def test_unitcircle_ray_endpoint_on_circle(self):
+        # 单位向量末端到圆心距离 = 半径（含 round 4 位的可视差容差）：
+        # 2026-11-19 实弹复现证实契约/渲染分毫不差，钉死防回归
+        ok, d = BP.validate_plot({"plot_type": "unitcircle",
+                                  "angles": [30, 45, 120, 300]})
+        self.assertTrue(ok)
+        for r in d["rays"]:
+            self.assertAlmostEqual(math.hypot(r["x"], r["y"]), 1.0, 3,
+                                   msg=f"deg={r['deg']} 终边末端不在单位圆上")
+
+    def test_describe_geometry_length_readback(self):
+        # 长度实量回读（单位向量超长归因的对症修）：geometry 的每条线段
+        # 实长与圆半径要随 describe 实况报回去，老师自写没归一的坐标
+        # （如 (1,1) 长 1.414）才能被发现与「单位向量是 1」对不上
+        ok, g = BP.validate_plot({"plot_type": "geometry", "points": [
+            {"label": "O", "x": 0, "y": 0},
+            {"label": "E", "x": 1, "y": 1}],
+            "segments": [{"a": "O", "b": "E"}],
+            "circles": [{"cx": 0, "cy": 0, "r": 1, "label": "单位圆"}]})
+        self.assertTrue(ok)
+        live = BP.describe(g)
+        self.assertIn("长度实量", live)
+        self.assertIn("OE=1.414", live)
+        self.assertIn("圆单位圆半径=1", live)
+        self.assertIn("说话照此报", live)
+        # 归一坐标实报 1：和圈半径对得上，老师照报即可自验
+        ok2, g2 = BP.validate_plot({"plot_type": "geometry", "points": [
+            {"label": "O", "x": 0, "y": 0},
+            {"label": "E", "x": 0.6, "y": 0.8}],
+            "segments": [{"a": "O", "b": "E"}]})
+        self.assertTrue(ok2)
+        self.assertIn("OE=1", BP.describe(g2))
+        # 只有线段没有圆的图：实量照常报线段，不多余报圆
+        ok3, g3 = BP.validate_plot({"plot_type": "geometry", "points": [
+            {"label": "A", "x": 0, "y": 0}, {"label": "B", "x": 2, "y": 0}],
+            "segments": [{"a": "A", "b": "B"}]})
+        self.assertTrue(ok3)
+        self.assertIn("长度实量：AB=2", BP.describe(g3))
+
     # ---- 时间轴 ----
     def test_timeline(self):
         ok, d = BP.validate_plot({"plot_type": "timeline", "events": [
@@ -1063,6 +1144,35 @@ class BoardPlotDslV4Test(unittest.TestCase):
                             [{"id": "c%d" % i, "text": "叶%d" % i, "parent": "r"}
                              for i in range(14)]}, "节点最多")
 
+    def test_reject_guidance_quality_round(self):
+        """拒收指导质量轮（2026-11-18 用户裁定 A：真实课堂拒收约 10%，分散在
+        写法细节）：每条拒收都直接给最小正确写法/替代路，不只宣告非法；
+        工具描述里高频错法与最小模板前置，让老师第一次就写对。"""
+        # 想贴图 → 定向给四条替代路
+        self._bad({"plot_type": "image"}, "画不了贴图")
+        self._bad({"plot_type": "image", "src": "x.png"}, "文字卡")
+        # expr 写了未知变量 → 告知右半边写法
+        self._bad({"plot_type": "function", "curves": [{"expr": "2y"}]}, "右半边")
+        # 坐标混文字 → 指纯数写法
+        self._bad({"plot_type": "geometry",
+                   "points": [{"x": "左端点", "y": 0, "label": "A"}]}, "纯数")
+        # categories 缺失 → 给实例
+        self._bad({"plot_type": "stats", "shape": "bar", "categories": [],
+                   "series": [{"name": "得分", "values": [1]}]}, "这样")
+        # flow 超节点 → 教拆图
+        self._bad({"plot_type": "diagram", "shape": "flow",
+                   "nodes": [{"id": "n%d" % i, "text": "步%d" % i} for i in range(9)]},
+                  "主干一张图")
+        # 工具描述：拒收导向与高频错法一句提要已在（400 字上下文预算纪律内，
+        # 模板细节由拒收文案就地给——那才是老师犯错时真正读到的地方）
+        desc = next(t["description"] for t in LB.TOOLS if t["name"] == "board_draw")
+        self.assertIn("被拒收照指导改", desc)
+        self.assertIn("image 贴图", desc)
+        self.assertIn("派生字段别写进", desc)
+        # M-1（评审）：合法 scatter 路径的 trend 写法必须在描述里有兜底——
+        # 否则老师首写 scatter 想要回归线时无从得知，只能碰运气
+        self.assertIn("scatter可trend", desc)
+
     def test_diagram_sankey_funnel(self):
         ok, d = BP.validate_plot({"plot_type": "diagram", "shape": "sankey", "links": [
             {"from": "入口", "to": "合格", "value": 70},
@@ -1119,6 +1229,17 @@ class NamedSlotDisciplineTest(unittest.TestCase):
         ok, msg = BP.validate_plot(spec)
         self.assertFalse(ok, msg=msg)
         self.assertIn(hint, msg)
+
+    def test_reject_message_offers_way_out(self):
+        """拒收必递出路（2026-11-24 验收三轮：实弹课三次拒收后老师直接弃图
+        干讲——只指出错不告诉去哪找料，反馈环在弱模型这里断掉）：空名/占位名
+        拒收文案都要指向 get_lesson_material 重取课文挑真名词。"""
+        ok, msg = BP.validate_plot(self._tree(["回归", ""]))
+        self.assertFalse(ok)
+        self.assertIn("get_lesson_material", msg)
+        ok2, msg2 = BP.validate_plot(self._tree(["回归", "节点一"]))
+        self.assertFalse(ok2)
+        self.assertIn("get_lesson_material", msg2)
 
     def _tree(self, texts):
         return {"plot_type": "diagram", "shape": "tree", "nodes": [
@@ -1391,6 +1512,12 @@ class InterruptScenarioTest(unittest.TestCase):
         th.start()
         try:
             for n in range(LB.MAX_ITEMS + 10):  # 50 条 > 封顶 40
+                if n and n % 4 == 0:
+                    # 无图写卡硬闸（2026-11-25）连写满 5 张会拦：每 4 张穿插一张
+                    # 成功画图清零闸门账，本用例保持「容量封顶压测」本意
+                    self.cloud.call_tool("board_draw", {"spec": {
+                        "plot_type": "numberline", "range": [0, 5],
+                        "points": [{"v": 1, "label": "A"}]}})
                 self.cloud.call_tool("board_write", {"content": f"步骤 {n}"})
         finally:
             stop_ev.set()
@@ -1418,7 +1545,7 @@ class InterruptScenarioTest(unittest.TestCase):
         self.assertTrue(self.cloud.wait_bridge(timeout=30), "桥未在重连窗口内回来")
         # 重连后云端重新拉工具表并继续调用（真实云端会话如连接后先 initialize）
         r = self.cloud.request("tools/list")
-        self.assertEqual(len(r["result"]["tools"]), 12)
+        self.assertEqual(len(r["result"]["tools"]), 13)
         t = self.cloud.call_tool("board_write", {"content": "重启后继续板书"})
         self.assertIn("已写上黑板", t)
         after = self._state()
@@ -1786,7 +1913,9 @@ class Phase3ContractTest(unittest.TestCase):
 
     # ---------------- status_line two-level summary
     def test_p3_16_status_line(self):
-        self.assertEqual(LB.status_line(self.uid), "\u5f53\u524d\u9ed1\u677f\u662f\u7a7a\u7684")
+        line0 = LB.status_line(self.uid)
+        self.assertTrue(line0.startswith("\u5f53\u524d\u9ed1\u677f\u662f\u7a7a\u7684"))
+        self.assertIn("\u53e3\u64ad\u81ea\u68c0", line0)   # 2026-11-19 纪律行：空板也带
         self._tool("board_write", {"kind": "step", "content": "\u6563\u5361"})
         self._tool("board_write", {"kind": "topic", "content": "\u51fd\u6570\u5355\u5143"})
         tid = self._last_id()
@@ -1795,7 +1924,9 @@ class Phase3ContractTest(unittest.TestCase):
         line = LB.status_line(self.uid)
         self.assertIn("\u6563\u5361 #1", line)
         self.assertIn("#%d\u3014\u51fd\u6570\u5355\u5143\u3015\u2192#%d" % (tid, sid), line)
-        self.assertLessEqual(len(line), LB._STATUS_MAX)
+        # 纪律行拼在摘要截断之后：不吃 _STATUS_MAX 预算，但总长只多这一行
+        self.assertLessEqual(len(line), LB._STATUS_MAX + len(LB._TALK_DISCIPLINE))
+        self.assertIn("\u53e3\u64ad\u81ea\u68c0", line)
 
 
 class McpSettingsApiTest(unittest.TestCase):
@@ -2450,6 +2581,182 @@ class BoardSpaGuardTest(unittest.TestCase):
         self.assertIn("if (!alive()) { try { inst.dispose(); }", self.SRC)
 
 
+class BoardAssetPanelContractTest(unittest.TestCase):
+    """G2 资产入口静态契约（幕布改版 2026-11-21：清单面板换黑板头部图标组，
+    旧「区域常驻」裁定的新载体）：
+
+    ① 入口常驻——图标组挂在黑板区头部，位置永不跳动；容器不得默认 hidden、
+       渲染函数不得有隐藏退路（忽隐忽现被判「掷骰子」的历史立法延续）；
+    ② 图标重渲染必须先清行——3s 轻轮询重复 append 会把一张资产抄成 N 组
+       （2026-11-20 实弹双坑同口径）。
+    只读模板源码，零服务、零 DB。"""
+    SRC = (Path(__file__).resolve().parents[1] / "templates" / "pages" /
+           "teacher_board.html").read_text(encoding="utf-8")
+
+    def _fn_body(self):
+        i = self.SRC.index("function renderAssets")
+        return self.SRC[i:self.SRC.index("function assetProject", i)]
+
+    def test_panel_is_permanent(self):
+        m = re.search(r'<span id="tb-asset-icons" class="([^"]*)"', self.SRC)
+        self.assertIsNotNone(m, "tb-asset-icons 容器必须存在")
+        self.assertNotIn("hidden", m.group(1).split(), "常驻入口不得默认隐藏")
+        body = self._fn_body()
+        for bad in ("box.classList.add('hidden')", 'box.classList.add("hidden")',
+                    "box.hidden = true", "style.display = 'none'"):
+            self.assertNotIn(bad, body, "renderAssets 禁止隐藏退路：" + bad)
+
+    def test_list_cleared_before_append(self):
+        body = self._fn_body()
+        # 三分支各自清行；少任一支即历史实弹回归本体（评审 M-2：只靠
+        # rindex 顺序断言会漏「正常分支忘清行」——前两分支的清行也在 forEach 前）
+        self.assertEqual(body.count("box.innerHTML = ''"), 3,
+                         "未起工/等待规划/正常清单三个分支都必须清行")
+        clear = body.rindex("box.innerHTML = ''")
+        loop = body.index("items.forEach")
+        self.assertLess(clear, loop, "图标重渲染前必须清行，否则轮询重复追加")
+        self.assertLess(loop - clear, 200, "正常清单分支的清行必须紧邻 forEach")
+
+    def test_empty_states_have_placeholder(self):
+        """未起工/已起工未出清单两态各有文案（图标组右侧一行小字），入口区不空。"""
+        for key in ("assetIdle", "assetWait"):
+            self.assertIn(key + ":", self.SRC)
+            self.assertIn("ZH." + key, self._fn_body())
+
+    def test_stage_height_capped(self):
+        """G4 实弹 2026-11-20「黑板哪去了」立法的幕布新口径（2026-11-24 用户验收）：
+        高内容不得把黑板挤出视口，也不得在幕布内出垂直滑杆——整画适配投影式缩放
+        （见 BoardCurtainTest.test_curtain_fits_whole_picture），旧「封顶+容器滚动」
+        封顶算式废除，overflow 只留作兑底。"""
+        self.assertNotIn("Math.min(2000, h)", self.SRC,
+                         "iframe 高度不得再用固定 2000 封顶（视口无关，仍会挤走黑板）")
+        self.assertNotIn("cH - 130", self.SRC,
+                         "旧「封顶=幕布实高减常量再滚动」口径已废除（就是它造成垂直滑杆）")
+        m = re.search(r"#tb-stage-frame\s*\{[^}]*\}", self.SRC)
+        self.assertIsNotNone(m, "幕布内舞台容器样式必须存在")
+        self.assertIn("overflow-y: auto", m.group(0), "舞台容器 overflow 兑底被移除")
+
+
+class BoardCurtainTest(unittest.TestCase):
+    """幕布式舞台改版静态契约（2026-11-21 用户裁定）：顶部 stage/assets 横条
+    废除，舞台改黑板区内覆盖幕布（卷帘 CSS 动画），资产入口=头部图标组，
+    实验经 detail 接口在幕内渲染，字幕默认一行（像素基准）。
+    只读模板源码，零服务、零 DB。"""
+    SRC = (Path(__file__).resolve().parents[1] / "templates" / "pages" /
+           "teacher_board.html").read_text(encoding="utf-8")
+
+    def test_old_bands_removed(self):
+        self.assertNotIn('<div id="tb-stage"', self.SRC, "顶部舞台横条必须废除")
+        self.assertNotIn('<div id="tb-assets"', self.SRC, "顶部资产清单面板必须废除")
+
+    def test_curtain_lives_inside_plot_body(self):
+        """DOM 包含链：黑板区 → tb-plot-body(relative) → tb-curtain → 旧 id 全部在内。"""
+        i_plot = self.SRC.index('id="tb-zone-plot"')
+        i_body = self.SRC.index('id="tb-plot-body"', i_plot)
+        i_curt = self.SRC.index('id="tb-curtain"', i_body)
+        for marker in ('id="tb-stage-frame"', 'id="tb-lab-box"', 'id="tb-stage-cap"',
+                       'id="tb-curtain-up"', 'id="tb-ck"'):
+            self.assertIn(marker, self.SRC[i_curt:i_curt + 2600], marker + " 必须迁入幕布内")
+
+    def test_curtain_roller_animation(self):
+        """卷帘观感：translateY 起步 + 类切换（禁 .hidden 直切，会吃掉 transition 起步帧）。"""
+        m = re.search(r"\.tb-curtain\s*\{[^}]*\}", self.SRC)
+        self.assertIsNotNone(m, ".tb-curtain 样式必须存在")
+        self.assertIn("translateY(-103%)", m.group(0))
+        self.assertIn("visibility: hidden", m.group(0))
+        self.assertIn("transition: transform", m.group(0))
+        seg = self.SRC[self.SRC.index("function curtainShow"):self.SRC.index("function renderStage")]
+        self.assertIn("classList.remove('tb-curtain-off')", seg)
+        self.assertIn("classList.add('tb-curtain-off')", seg)
+        self.assertNotIn("classList.add('hidden')", seg, "幕布切换禁走 .hidden")
+
+    def test_auto_drop_rules(self):
+        """降幕时机：换投屏/换剧本自动降（实验先收）；起讲自动降；
+        用户手动收幕后不强制重降（assetManualUp 闸门）；收幕按钮接线在位。"""
+        seg = self.SRC[self.SRC.index("function renderStage"):]
+        i_swap = seg.index("srcHtml !== lastCanvas")
+        i_close = seg.index("closeLab();", i_swap)      # 挂载分支内的收实验（非 not-ready 分支）
+        self.assertLess(i_close, seg.index("curtainShow();", i_swap))
+        # 评审 M-2 立法：换投屏必清旧题卡签名（ckSig 不含动画身份，不清会题面/答案错位）
+        self.assertLess(seg.index("ckClear();", i_swap), seg.index("ckRender(a, i);", i_swap))
+        self.assertIn("if (stageBusy && !assetManualUp) curtainShow();", seg)
+        # 评审 M-1 立法：重投同剧本 srcHtml 不变不走挂载分支，投屏成功须直接降幕（与 openLab 同口径）
+        prj = self.SRC[self.SRC.index("function assetProject"):self.SRC.index("function assetRedo")]
+        self.assertIn("curtainShow();", prj)
+        self.assertIn("if (!alive())", prj)
+        self.assertIn("id=\"tb-curtain-up\"", self.SRC)
+        i_up = self.SRC.index("el('tb-curtain-up')")
+        seg2 = self.SRC[i_up:i_up + 400]
+        self.assertIn("assetManualUp = true", seg2)
+        self.assertIn("curtainHide()", seg2)
+
+    def test_asset_icon_group(self):
+        """图标组渲染路径与课文页同图标口径；投屏中呼吸态引导口径。"""
+        for marker in ('id="tb-asset-icons"', "li-lightbulb", "li-flask-conical",
+                       "ZH.assetLive", "tb-ico-live"):
+            self.assertIn(marker, self.SRC, marker)
+
+    def test_lab_projects_via_detail(self):
+        """实验降幕：detail 接口的 content 经 jsonify 到前端已是对象 {title, html}。
+        旧代码 JSON.parse(对象) 转串成 "[object Object]" 抛错被吞、srcdoc 拿到对象→
+        幕布显示 [object Object]（2026-11-24 用户验收事故）。兼容对象/JSON 串/裸 HTML
+        三形态；同样加 simDoc shim 报高供整画适配；再点同图标即收。"""
+        seg = self.SRC[self.SRC.index("function openLab"):self.SRC.index("function assetPop")]
+        self.assertIn("/api/lesson/assets/detail", seg)
+        self.assertIn("allow-scripts", seg)
+        self.assertIn("typeof html === 'object'", seg, "content 对象形态必须有分支")
+        self.assertIn("typeof j === 'object'", seg,
+                      "评审 Minor 立法：串形态解出对象后同样取 .html，html 键缺失不得拿 JSON 原文上映幕")
+        self.assertIn("html.html", seg, "对象形态取 .html（课文页同口径）")
+        self.assertIn("f.srcdoc = simDoc(html)", seg, "实验页同样走 shim 报高适配")
+        self.assertIn("if (!html)", seg, "空内容必须拦截提示，不得把空对象塞 srcdoc")
+        self.assertNotIn("f.srcdoc = html;", seg, "旧裸赋对象形态必须废除")
+        self.assertIn("curtainShow()", seg)
+        self.assertIn("labOpenId === id", seg)   # 再点同图标=开关切换
+        # 评审 W-1 立法：toggle 收起必须与收幕按钮同口径置 assetManualUp，
+        # 否则讲课中下一轮 poll 被 stageBusy 闸顶回降幕（用户以为关不掉）
+        i_tg = seg.index("labOpenId === id")
+        self.assertIn("assetManualUp = true", seg[i_tg:i_tg + 200])
+
+    def test_curtain_fits_whole_picture(self):
+        """幕布整画适配（2026-11-24 用户裁定：幕布必须全部展示内容，禁垂直滑杆）：
+        报高 h 超过容器可用高时像投影仪一样等比缩小（transform scale + top center）
+        而不是滚动；报高通道覆盖舞台与实验两容器；resize 重测；closeLab 重新露出再适配。"""
+        self.assertIn("function tbFitFrame", self.SRC)
+        i = self.SRC.index("function tbFitFrame")
+        body = self.SRC[i:self.SRC.index("function tbFitAll")]
+        self.assertIn("f.__natH", body, "自然高必须存在 iframe 上供重测")
+        self.assertIn("if (h > avail)", body)
+        self.assertIn("'scale('", body, "超高必须等比缩放")
+        self.assertIn("top center", body, "缩放的变换原点：顶部居中，左右留白对称")
+        self.assertNotIn("cap", body, "旧封顶滚动口径不得回潮")
+        self.assertIn("window.addEventListener('resize', tbFitAll)", self.SRC)
+        seg = self.SRC[self.SRC.index("__tbSimHook"):self.SRC.index("function stagePost")]
+        self.assertIn("el('tb-lab-box')", seg, "实验 iframe 也要走报高适配通道")
+        self.assertIn("tbFitFrame(f)", seg)
+        self.assertNotIn("cH - 130", seg)
+        cl = self.SRC[self.SRC.index("function closeLab"):self.SRC.index("function openLab")]
+        self.assertIn("tbFitAll()", cl, "关实验后舞台按新可用高重新适配")
+
+    def test_caption_split_one_line_default(self):
+        """字幕条像素基准：默认约一行高，拖拽/双击复位/记忆保留。"""
+        self.assertIn("tb_split_px", self.SRC)
+        self.assertNotIn("tb_split_ratio", self.SRC, "旧比例基准必须废弃")
+        self.assertIn("SPLIT_DEF = 44", self.SRC)
+        self.assertIn("'0 0 ' + r + 'px'", self.SRC)
+        self.assertIn("pxFromY", self.SRC)
+        # 评审 W-4 立法：拖动上限视口感知（给黑板区留实底），禁回退固定像素常量
+        i_px = self.SRC.index("function pxFromY")
+        self.assertIn("b.height) - 180", self.SRC[i_px:i_px + 400])
+        self.assertNotIn("SPLIT_DEF * 8", self.SRC)
+
+    def test_quick_ask_skips_closed_curtain(self):
+        """框选取料：收幕状态不可见，不得被框选命中。"""
+        seg = self.SRC[self.SRC.index("function askCollect"):self.SRC.index("function askSumText")]
+        self.assertIn("el('tb-curtain')", seg)
+        self.assertIn("tb-curtain-off", seg)
+
+
 class BoardPrepAdoptTest(unittest.TestCase):
     """备课双入口 + 接课 + 闭窗端点（黑板两段式版式轮 阶段一/阶段四 2026-11-05）。
 
@@ -2772,6 +3079,10 @@ class AiTeachAssignTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.client = APP.test_client()
+        # G2 钉死保护：指派起课已接统一资产链（LA.open_for_assign 会起后台真外呼），
+        # 本类只测指派生命周期，不测资产链（那在 LessonAssetsTest）——noop 防意外烧分
+        cls._orig_open = LA.open_for_assign
+        LA.open_for_assign = lambda *a, **k: {"started": False, "reason": "test"}
         cls.suffix = uuid.uuid4().hex[:8]
         cls.uidA, cls.tokA = cls._register("v28A_" + cls.suffix)
         cls.uidB, cls.tokB = cls._register("v28B_" + cls.suffix)
@@ -2803,6 +3114,7 @@ class AiTeachAssignTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        LA.open_for_assign = cls._orig_open
         for uid in (cls.uidA, cls.uidB):
             cls.conn.execute("DELETE FROM error_questions WHERE user_id = ?", (uid,))
             cls.conn.execute("DELETE FROM practice_records WHERE user_id = ?", (uid,))
@@ -3893,25 +4205,212 @@ class MachineBridgeLockTest(unittest.TestCase):
         self.assertEqual(MB._lock_info().get("pid"), os.getpid())
 
 
-class PrincipleStageFuseTest(unittest.TestCase):
-    """原理图×分步舞台融合轮（2026-11-09 用户裁定 A+默认开+「概念讲完就上舞台」）：
-    ① 指派自动开工 auto_open_stage（同源复用/改口覆写/error 重开/无料静默）；
-    ② 擦板保住舞台（课级资产，与指派同口径）；
-    ③ 提示词守画布契约（mc-step 消息协议 + steps 口播稿）；
-    ④ 开讲/续讲指导语定式（先讲完概念→切入舞台推步）。
+def _ops_payload(title: str) -> dict:
+    """ops 轨标准剧本夹具（Sitor 借鉴轮 Phase 1）：形状与 board_ops.validate 契约
+    同源，两个资产链测试类共用；normalize 后 id 序不变。"""
+    return {
+        "title": title,
+        "steps": [{"caption": "字幕" + str(i),
+                   "narration": f"这是第{i}步的口播稿文字，需要足够长一点。"}
+                  for i in range(5)],
+        "ops": [
+            {"id": "tri", "step": 0, "op": "path",
+             "data": {"d": "M 100 500 L 500 100 L 900 500 Z", "w": 3}},
+            {"id": "labA", "step": 0, "op": "text",
+             "data": {"x": 500, "y": 60, "t": "三角形ABC"}},
+            {"id": "dD", "step": 1, "op": "text", "data": {"x": 300, "y": 260, "t": "中点D"}},
+            {"id": "dE", "step": 1, "op": "text", "data": {"x": 700, "y": 260, "t": "中点E"}},
+            {"id": "mid", "step": 2, "op": "line",
+             "data": {"x1": 300, "y1": 300, "x2": 700, "y2": 300, "w": 4, "c": "#0e7ea8"}},
+            {"id": "eq", "step": 3, "op": "math",
+             "data": {"x": 500, "y": 560, "t": "DE = BC/2"}},
+            {"id": "wipe", "step": 4, "op": "erase", "data": {"ids": ["mid"]}},
+            {"id": "mid2", "step": 4, "op": "line",
+             "data": {"x1": 300, "y1": 300, "x2": 700, "y2": 300, "w": 5,
+                      "arrow": 3, "c": "#c93a3a"}},
+        ],
+    }
+
+
+def _ck_payload(title: str) -> dict:
+    """带 checkpoint 的剧本夹具（Sitor 借鉴轮 Phase 3）：第 1 步插一道
+    四选项单选题，答对补总结+对钩，答错补纠错提示；分支 id 不撞主线。"""
+    p = _ops_payload(title)
+    p["steps"][1]["checkpoint"] = {
+        "question": "中位线 DE 和底边 BC 的关系是",
+        "options": ["平行且等于 BC", "平行且等于 BC 的一半",
+                    "垂直且等于一半", "不平行也不相等"],
+        "answer": 1,
+        "right_ops": [
+            {"id": "ckTick", "op": "text",
+             "data": {"x": 880, "y": 80, "t": "✓", "c": "#16a34a"}},
+            {"id": "ckSum", "op": "math",
+             "data": {"x": 500, "y": 430, "t": "DE ∥ BC, DE = BC/2"}},
+        ],
+        "wrong_ops": [
+            {"id": "ckFix", "op": "text",
+             "data": {"x": 500, "y": 430, "t": "板书画的是：一半，不是相等"}},
+        ],
+    }
+    return p
+
+
+class BoardOpsContractTest(unittest.TestCase):
+    """Sitor 借鉴轮 Phase 1 白盒契约：board_ops.validate 清洗/拒绝分型、
+    build_ops_prompt 与闸一致、宿主 ops 分流静态接线、_anim_pub ops 隔离。
+    纯函数 + 文件字面断言，不碰库不碰外呼（_p1_ops_probe 实弹用例固化）。"""
+
+    @staticmethod
+    def _bo():
+        from services import board_ops as BO
+        return BO
+
+    def test_validate_normalizes_fixture(self):
+        c = self._bo().validate(_ops_payload("中位线定理"))
+        self.assertEqual(c["title"], "中位线定理")
+        self.assertEqual(len(c["steps"]), 5)
+        self.assertEqual([o["id"] for o in c["ops"]],
+                         ["tri", "labA", "dD", "dE", "mid", "eq", "wipe", "mid2"])
+        for o in c["ops"]:   # 渲染器消费的唯一形状：四键齐全，不多不少
+            self.assertEqual(sorted(o.keys()), ["data", "id", "op", "step"])
+
+    def test_cleanable_defects_clamped_not_rejected(self):
+        """可清洗项（坐标/颜色/文本/字号/笔宽）夹边丢弃截断，不烧重试。"""
+        BO = self._bo()
+        p = _ops_payload("清洗试验")
+        p["ops"][1]["data"].update({"x": 5000, "y": -40, "c": "red",
+                                    "t": "字" * 99, "size": 999})
+        p["ops"][4]["data"]["w"] = 99
+        c = BO.validate(p)
+        d = [o for o in c["ops"] if o["id"] == "labA"][0]["data"]
+        self.assertEqual(d["x"], BO.W)
+        self.assertEqual(d["y"], 0)
+        self.assertNotIn("c", d)
+        self.assertEqual(len(d["t"]), BO.MAX_TEXT_LEN)
+        self.assertEqual(d["size"], 72)
+        mid = [o for o in c["ops"] if o["id"] == "mid"][0]["data"]
+        self.assertEqual(mid["w"], 12)
+
+    def test_structural_errors_rejected_with_locators(self):
+        """结构性错误全部 ValueError 且拒因带 ops[i]/id 定位（回灌可自纠）。"""
+        def bad(mut, frag):
+            p = _ops_payload("契约试验")
+            mut(p)
+            with self.assertRaises(ValueError) as cm:
+                self._bo().validate(p)
+            self.assertIn(frag, str(cm.exception))
+
+        bad(lambda p: p["ops"][0].__setitem__("id", "1bad!"), "id 非法")
+        bad(lambda p: p["ops"][1].__setitem__("id", "tri"), "重复")
+        bad(lambda p: p["ops"][0].__setitem__("step", 9), "step 必须是")
+        bad(lambda p: p["ops"][0].__setitem__("step", True), "step 必须是")
+        bad(lambda p: p["ops"][0].__setitem__("op", "rect"), "必须是")
+        bad(lambda p: p["ops"][0]["data"].__setitem__("d", "M 0 0 A 5"), "只允许")
+        bad(lambda p: p["ops"][0].__setitem__("data", "x"), "data 必须是对象")
+        bad(lambda p: p["ops"][6]["data"].__setitem__("ids", []), "非空数组")
+        bad(lambda p: p.__setitem__("steps", p["steps"][:2]), "3~8 项")
+        bad(lambda p: p.__setitem__("ops", p["ops"][:2]), "3~160 项")
+        bad(lambda p: p.__setitem__("title", "   "), "文本为空")
+        bad(lambda p: p["steps"][0].__setitem__("narration", "短"), "太短")
+        # 总长闸：清洗前按原文量，堆量发疯直接拒（不进入逐项校验）
+        bad(lambda p: p.__setitem__("title", "标" * 31000), "总长超")
+
+    def test_erase_reference_integrity(self):
+        """erase 引用完整性硬拒（剧本自相矛盾必须让模型改）：自擦、后向引用。"""
+        def bad(mut, frag):
+            p = _ops_payload("擦除试验")
+            mut(p)
+            with self.assertRaises(ValueError) as cm:
+                self._bo().validate(p)
+            self.assertIn(frag, str(cm.exception))
+        bad(lambda p: p["ops"][6]["data"].__setitem__("ids", ["wipe"]), "不能擦自己")
+        bad(lambda p: p["ops"][6]["data"].__setitem__("ids", ["zzz"]), "不存在或后出现")
+        # 把 wipe 移到 mid 之前：引用后出现的 id 同样拒（列表序才是权威，非 step 号）
+        def reorder(p):
+            w = p["ops"].pop(6)
+            w["step"] = 1
+            p["ops"].insert(4, w)
+        bad(reorder, "不存在或后出现")
+
+    def test_ops_prompt_lockstep_with_validator(self):
+        """提示词与闸同形状（prompt ⊆ gate）：字段/范围/上限描述一致，
+        否则模型按提示写却被闸拒只会白烧重试；ops 轨不得要求任何 HTML。"""
+        p = BE.build_ops_prompt(label="三角形中位线定理", subject="数学",
+                                material="中位线平行于第三边且等于一半")
+        self.assertIn("x 0~1000，y 0~600", p)
+        self.assertIn("5~8 步", p)
+        self.assertIn("≤16 位", p)
+        self.assertIn("erase", p)
+        self.assertIn("标题不要用 ops 画", p)     # 逐笔标题由渲染器保证
+        self.assertNotIn("canvas_html", p)       # 不要求模型写页面/JS
+        self.assertIn("三角形中位线定理", p)
+        self.assertIn("中位线平行于第三边", p)
+
+    def test_ops_host_wiring_contract(self):
+        """双轨分流静态接线：宿主按数据形状（ops 非空）分流与开关无关；
+        服务端透传与默认轨在位；渲染器关键实现要素不退。"""
+        pages = Path(__file__).resolve().parents[1] / "templates" / "pages"
+        root = pages.parents[1]
+        tb = (pages / "teacher_board.html").read_text(encoding="utf-8")
+        self.assertIn('src="/static/js/tb_ops.js"', tb)
+        self.assertIn("a.ops && a.ops.length && window.TBOps", tb)
+        lg = (pages / "learn_goals.html").read_text(encoding="utf-8")
+        self.assertIn('src="/static/js/tb_ops.js"', lg)
+        self.assertIn("c.ops && c.ops.length && window.TBOps", lg)
+        js = (root / "static" / "js" / "tb_ops.js").read_text(encoding="utf-8")
+        self.assertIn("mc-step", js)          # 推步协议原样消费
+        self.assertIn("__hw", js)             # 标题逐笔接 P0 笔画链
+        self.assertIn("u003c", js)            # </script> 截断防注入
+        lb_src = (root / "services" / "lecture_board.py").read_text(encoding="utf-8")
+        self.assertIn('"ops": c.get("ops") or []', lb_src)
+        self.assertEqual(LA._PRINCIPLE_STYLE, "ops")   # 当前默认轨（改回 canvas 即整体回退）
+
+    def test_anim_pub_keeps_ops_isolated(self):
+        """快照保留 ops 键但 deepcopy 隔离：在飞变更快照不得污染黑板内部态
+        （同 steps 纪律，评审 m-1 口径）。"""
+        src = {"state": "ready", "title": "t", "steps": [], "gen": "g",
+               "ops": [{"id": "a", "data": {"t": "字"}}]}
+        pub = LB._anim_pub(src)
+        self.assertEqual(pub["ops"], src["ops"])
+        self.assertNotIn("gen", pub)
+        pub["ops"][0]["data"]["t"] = "改"
+        self.assertEqual(src["ops"][0]["data"]["t"], "字")
+
+
+class LessonAssetsTest(unittest.TestCase):
+    """课级统一资产链（G2 2026-11-19 用户裁定「起课全量自动生成」；
+    旧 PrincipleStageFuseTest 按新契约改写：auto_open_stage 单图链退役，
+    换成「规划→逐张生成→投屏/面板」统一链）。
+    ① 状态机：planned→generating→ready/error 在 list_view 如实反映（面板直接
+      数据源）；规划硬上限与解析失败兑底；
+    ② 重试纪律：单张链内自动重试至多 2 次自愈，终败不阻塞后面张；refresh 重做；
+    ③ 投屏：anim=当前投屏资产指针（仅 ready 原理图可投、auto 不劫持手动、
+      覆写旧令牌失效）；转述逐张一次防重复；
+    ④ 闸：无料/积分不足不起工、同 key 防抖复用、rotate 归零、用户隔离、
+      PC 归档镜像（微课入口不回归）。
     假 LLM Event 门控不碰真云；随机 uid + 独立测试用户隔离。"""
+
+    CANVAS = ('<!DOCTYPE html><html><head></head><body><p>stage</p>'
+              '<script>window.addEventListener("message",function(){});'
+              '</script></body></html>')
+    LAB_HTML = ('<!DOCTYPE html><html><body><div id="x"></div>'
+               '<script>var a=1;</script></body></html>')
+    PLAN = json.dumps({"principles": [{"title": "中位线原理图", "intent": "中位线等于第三边一半"}],
+                       "labs": [{"title": "中位线交互实验", "intent": "拖动底边看比值不变"}]})
+    # principle 生成外呼的双轨场景名（ops/canvas 开关各自一个，计数与回灌断言并轨看）
+    PR_SCENES = ("黑板原理图舞台", "黑板板书剧本")
 
     @classmethod
     def setUpClass(cls):
         cls.client = APP.test_client()
         cls.suffix = uuid.uuid4().hex[:8]
-        cls.uid, cls.tok = cls._register("xzst_" + cls.suffix)
+        cls.uid, cls.tok = cls._register("xza_" + cls.suffix)
         cls.db = DatabaseManager(str(config.DB_PATH))
         cls.conn = cls.db.get_connection()
         cur = cls.conn.execute(
             "INSERT INTO knowledge_points (user_id, subject_name, point_name, "
             "core_description, mastery_score) VALUES (?, ?, ?, ?, ?) RETURNING id",
-            (cls.uid, "测试学科ST" + cls.suffix, "三角形中位线定理",
+            (cls.uid, "测试学科AS" + cls.suffix, "三角形中位线定理",
              "连接三角形两边中点的线段平行于第三边且等于第三边的一半", 40))
         cls.kp = cur.fetchone()[0]
         cls.conn.commit()
@@ -3929,6 +4428,7 @@ class PrincipleStageFuseTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls.conn.execute("DELETE FROM lesson_assets WHERE user_id = ?", (cls.uid,))
         cls.conn.execute("DELETE FROM knowledge_points WHERE id = ?", (cls.kp,))
         cls.conn.execute("DELETE FROM users WHERE user_id = ?", (cls.uid,))
         cls.conn.commit()
@@ -3936,48 +4436,60 @@ class PrincipleStageFuseTest(unittest.TestCase):
         with LB._lock:
             LB._boards.pop(cls.uid, None)
 
-    CANVAS = ('<!DOCTYPE html><html><head></head><body><p>stage</p>'
-              '<script>window.addEventListener("message",function(){});'
-              '</script></body></html>')
-
-    def _obj(self):
+    def _stage(self):
         return {"title": "中位线原理图", "canvas_html": self.CANVAS,
                 "steps": [{"caption": "字幕" + str(i),
                            "narration": f"这是第{i}步的口播稿文字，需要足够长一点。"}
                           for i in range(5)]}
 
+    def _lab(self):
+        return {"title": "中位线交互实验", "html": self.LAB_HTML,
+                "narration": "拖动底边，观察中位线与第三边的比值始终不变。"}
+
+    def _ops(self):
+        return _ops_payload("中位线原理图")
+
     def setUp(self):
         with LB._lock:
             LB._boards.pop(self.uid, None)
-        self._wipe_pc()   # 成本轮：库产物跨用例会泄漏，每条用例从「库里没有」出发
+        self._wipe()   # 成本轮：后台迟到归档/资产行会泄漏，每条用例从库里没有出发
+        self.key = ""
         self.prompts = []
         self.release = threading.Event()
+        self.fails = {"plan": 0, "principle": 0, "lab": 0}
+        self.reject = None      # 非空时生成失败改抛 ValueError（校验拒型，评审 m-2）
+        self.plan_raw = LessonAssetsTest.PLAN
         self._orig = (LP.call_llm_for_user, cr.precheck, cr.get_user_llm_config,
-                      RMC.error_explain_pack, LB._lesson_pack_text)
+                      LA._RETRY_WAIT)
+        LA._RETRY_WAIT = 0.05   # 重试链用例不真睡 4s（热修 2026-11-19 同纪律）
         cr.precheck = lambda uid: {"allowed": True, "balance": 999}
         cr.get_user_llm_config = lambda uid: None
+        LP.call_llm_for_user = self._make_fake()
 
     def tearDown(self):
-        LP.call_llm_for_user, cr.precheck, cr.get_user_llm_config, \
-            RMC.error_explain_pack, LB._lesson_pack_text = self._orig
         self.release.set()
-        for _ in range(100):   # 后台线程收干：不让假 LLM 泄到下条用例
-            a = (LB.get_state(self.uid) or {}).get("anim")
-            if not a or a["state"] != "generating":
+        for _ in range(300):   # 后台线程收干（假 LLM 还在位时等终态）：
+                               # 先还原补丁会让在飞链拿到真 LLM 外呼，绝不允许
+            rs = self.conn.execute(
+                "SELECT state FROM lesson_assets WHERE user_id = ?",
+                (self.uid,)).fetchall()
+            if not rs or all(r[0] in ("ready", "error") for r in rs):
                 break
             time.sleep(0.1)
+        LP.call_llm_for_user, cr.precheck, cr.get_user_llm_config, \
+            LA._RETRY_WAIT = self._orig
         LB._boards.pop(self.uid, None)
+        self._wipe()
 
-    def _wipe_pc(self):
-        """清本用户 principle 伪课程行（micro_scenes 外键序：先页后课）。
-        成本轮：上条用例后台线程的成功归档可能在 tearDown 之后才落库
-        （put 在落位之后），单次清挡不住这条迟到的幽灵归档——这里清到
-        「连续两轮查不到行」才算静默，否则本用例库回源会误命中旧产物，
-        把「该开工」变成「该复用」。"""
+    def _wipe(self):
+        """清本用户资产行与 principle 归档伪课程（外键序：先页后课）；
+        连续两轮查不到才算静默（防上条用例后台迟到归档幽灵）。"""
+        qa = "SELECT 1 FROM lesson_assets WHERE user_id = ? LIMIT 1"
         q = ("SELECT 1 FROM micro_scenes WHERE course_id IN (SELECT id FROM "
              "micro_courses WHERE user_id = ? AND source_type = 'principle') LIMIT 1")
         streak = 0
         for _ in range(60):
+            self.conn.execute("DELETE FROM lesson_assets WHERE user_id = ?", (self.uid,))
             self.conn.execute(
                 "DELETE FROM micro_scenes WHERE course_id IN (SELECT id FROM micro_courses "
                 "WHERE user_id = ? AND source_type = 'principle')", (self.uid,))
@@ -3985,47 +4497,88 @@ class PrincipleStageFuseTest(unittest.TestCase):
                 "DELETE FROM micro_courses WHERE user_id = ? AND source_type = 'principle'",
                 (self.uid,))
             self.conn.commit()
-            if not self.conn.execute(q, (self.uid,)).fetchone():
+            if (not self.conn.execute(qa, (self.uid,)).fetchone()
+                    and not self.conn.execute(q, (self.uid,)).fetchone()):
                 streak += 1
                 if streak >= 2:
                     return
             else:
                 streak = 0
             time.sleep(0.05)
-        self.fail("principle 库清不静默：后台线程持续归档？")
+        self.fail("资产/归档清理不静默：后台线程持续写库？")
 
-    def _wait_archived(self, kind, ref):
-        """等 _anim_worker 成功落位后的 PC.put 真正落库（ready 与归档异步）。"""
-        from services import principle_cache as PC
-        for _ in range(100):
-            if PC.latest(self.uid, kind, ref):
-                return
-            time.sleep(0.05)
-        self.fail(f"舞台产物未归档：{kind}/{ref}")
-
-    def _fake_llm(self, fail=False):
+    def _make_fake(self):
+        """按场景分发的假 LLM：规划立即返回（不卡门，落行才能被观察）；
+        生成场景卡 release 门（可观察 generating）；fails 计数注入失败（重试链回归）。"""
         def _f(uid, prompt, **kw):
-            self.prompts.append((prompt, kw.get("scene")))
-            if fail:
+            scene = kw.get("scene")
+            if str(uid) != str(self.uid):
+                return self.plan_raw   # 其它用例泄漏的幽灵线程：合法返回不计账
+            self.prompts.append((prompt, scene, dict(kw)))
+            k = {"课级视觉规划": "plan", "黑板原理图舞台": "principle",
+                 "黑板板书剧本": "principle", "课文实验图生成": "lab"}.get(scene)
+            if k is None:
+                return "{}"
+            if self.fails[k] > 0:
+                self.fails[k] -= 1
+                if self.reject:
+                    raise ValueError(self.reject)
                 raise RuntimeError("模型探底")
-            self.release.wait(15)
-            return json.dumps(self._obj(), ensure_ascii=False)
-        LP.call_llm_for_user = _f
+            if k != "plan":
+                self.release.wait(15)
+            if k == "plan":
+                return self.plan_raw
+            if k == "lab":
+                return json.dumps(self._lab(), ensure_ascii=False)
+            # 原理图双轨：ops 场景回纯数据剧本，canvas 场景回整页舞台
+            return json.dumps(self._ops() if scene == "黑板板书剧本" else self._stage(),
+                              ensure_ascii=False)
+        return _f
+
+    def _n(self, scene):
+        return sum(1 for p in self.prompts if p[1] == scene)
+
+    def _npr(self):
+        """principle 生成外呼次数（双轨并计，开关翻转不破计数断言）。"""
+        return sum(self._n(s) for s in self.PR_SCENES)
+
+    def _prGen(self):
+        """principle 生成外呼的提示词序列（双轨并计，回灌断言用）。"""
+        return [p for p in self.prompts if p[1] in self.PR_SCENES]
+
+    def _open(self, key=None, material="中位线平行于第三边且等于一半",
+              subject="数学", label="三角形中位线定理"):
+        self.key = key or ("tk_" + uuid.uuid4().hex[:8])
+        r = LA.plan_and_open(self.uid, self.key, material, subject, label)
+        if r.get("started"):   # 生产链由 open_for_assign/懒链起工后设键，这里同构
+            LB.set_asset_key(self.uid, self.key)
+        return r
+
+    def _rows(self, key=None):
+        return LA.rows(self.uid, key or self.key)
+
+    def _wait_rows(self, n, key=None):
+        for _ in range(150):
+            rs = self._rows(key)
+            if len(rs) >= n:
+                return rs
+            time.sleep(0.1)
+        self.fail(f"资产行未落库：期望 {n} 实际 {self._rows(key)}")
+
+    def _wait_terminal(self, n=None, key=None):
+        for _ in range(300):
+            rs = self._rows(key)
+            if rs and all(x["state"] in ("ready", "error") for x in rs) \
+                    and (n is None or len(rs) >= n):
+                return rs
+            time.sleep(0.1)
+        self.fail(f"资产未全部到终态：{[(x['kind'], x['state']) for x in self._rows(key)]}")
 
     def _anim(self):
-        # 白盒读内部态：style/src 是服务端去重标记，公开快照（_anim_pub）已剥除
-        #（评审融合轮 M-1）；内部字段名变更属实现细节，本类跟着改即可
+        # 白盒读内部态：src/gen 是投屏指针与令牌，公开快照已剥除（评审 M-1 口径）
         with LB._lock:
             a = LB._board(self.uid).get("anim")
             return dict(a) if a else None
-
-    def _wait_ready(self, want="ready"):
-        for _ in range(100):
-            a = self._anim()
-            if a and a["state"] == want:
-                return a
-            time.sleep(0.1)
-        self.fail(f"舞台未进入 {want}：{self._anim()}")
 
     # ---------------- ③ 提示词契约（不碰 DB）
     def test_stage_prompt_carries_canvas_contract_and_discipline(self):
@@ -4037,6 +4590,85 @@ class PrincipleStageFuseTest(unittest.TestCase):
         self.assertIn('术语与给定素材严格一致', p)
         self.assertIn('9000', p)                 # 紧凑篇幅纪律（原理图轮立的双保险）
         self.assertIn('中位线平行于第三边', p)   # 素材进料
+        # 逐笔书写纪律（Sitor 借鉴轮 Phase 0）：生长动画必须用 dashoffset 逐笔显现，
+        # 且只能给类选择器批量写法（DOM 引用闸同口径，不教助手函数取 id）
+        self.assertIn('stroke-dashoffset', p)
+        self.assertIn('pathLength', p)
+        self.assertIn('querySelectorAll', p)
+        self.assertIn('不是闪现的', p)
+        # 标题逐笔纪律（Phase 0）：__hw 消费契约必须与 tb_glyphs.js 头注同口径
+        self.assertIn('__hw', p)
+        self.assertIn('class=\"tl\"', p)
+        self.assertIn('降级为普通文字', p)
+
+    # ---------------- ③b 汉字笔画数据端点（Sitor 借鉴轮 Phase 0）
+    _GLYPH_OK = (Path(__file__).resolve().parents[1] / "data" / "glyphs" / "中.json").exists()
+
+    def test_board_glyphs_route(self):
+        # 结构性断言不依赖笔画数据文件（评审 m-7：data/ 被 .gitignore 排除，新克隆不得红）
+        r = self.client.get("/api/board/glyphs", query_string={"text": "中"})
+        self.assertEqual(r.status_code, 401)
+        h = {"Authorization": "Bearer " + self.tok}
+        r = self.client.get("/api/board/glyphs", query_string={"text": "中位线"}, headers=h)
+        j = r.get_json()
+        self.assertTrue(j["success"])
+        self.assertIsInstance(j["data"]["glyphs"], dict)
+        # 穿越/非法字符静默跳过（单字符闸），不报错不泄露
+        r = self.client.get("/api/board/glyphs",
+                            query_string={"text": "../etc/passwd 中"}, headers=h)
+        g2 = r.get_json()["data"]["glyphs"]
+        self.assertNotIn(".", g2)
+        self.assertNotIn("/", g2)
+        # 上限：20 个不重复字符也只回 ≤20（路由层再截 40 双保险）
+        r = self.client.get("/api/board/glyphs",
+                            query_string={"text": "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸" * 2},
+                            headers=h)
+        self.assertLessEqual(len(r.get_json()["data"]["glyphs"]), BG._MAX_CHARS)
+
+    @unittest.skipUnless(_GLYPH_OK, "笔画数据未落盘（server/data/glyphs，npm pack hanzi-writer-data 安装）")
+    def test_board_glyphs_data_present(self):
+        # 数据在位才跑的实质断言：常用字笔画形状、消费键、截断边界真生效
+        h = {"Authorization": "Bearer " + self.tok}
+        g = self.client.get("/api/board/glyphs", query_string={"text": "中位线"},
+                            headers=h).get_json()["data"]["glyphs"]
+        self.assertIn("中", g)
+        self.assertTrue(g["中"] and all(str(d).startswith("M") for d in g["中"]))
+        g2 = self.client.get("/api/board/glyphs",
+                             query_string={"text": "../etc/passwd 中"},
+                             headers=h).get_json()["data"]["glyphs"]
+        self.assertIn("中", g2)
+        gb = self.client.get("/api/board/glyphs",
+                             query_string={"text": "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸" * 2},
+                             headers=h).get_json()["data"]["glyphs"]
+        self.assertEqual(len(gb), BG._MAX_CHARS)  # 20 字均在笔画表，截断边界实生效
+        # 服务层：不存在字符静默跳过；空入参回空 dict 不抛
+        self.assertEqual(BG.get_glyphs(""), {})
+        self.assertEqual(BG.get_glyphs("ab!"), {})
+        got = BG.get_glyphs("水")
+        self.assertIn("水", got)
+        self.assertTrue(all(isinstance(x, str) for x in got["水"]))
+
+    def test_glyph_host_wiring_contract(self):
+        """宿主接线静态契约（评审 m-7，BoardSpaGuardTest 同口径）：异步挂载续体必须验
+        SPA 令牌；课文页笔画字符集必须按生成标题（画布 T 原文）取，非规划标题。"""
+        pages = Path(__file__).resolve().parents[1] / "templates" / "pages"
+        tb = (pages / "teacher_board.html").read_text(encoding="utf-8")
+        self.assertIn('src="/static/js/tb_glyphs.js"', tb)
+        seg = tb[tb.index("TBGlyphs.build(ttl)"):][:700]
+        self.assertIn("if (!alive()) return;", seg)      # M-1 闸门在位
+        self.assertIn("if (lastCanvas !== html) return;", seg)
+        lg = (pages / "learn_goals.html").read_text(encoding="utf-8")
+        self.assertIn('src="/static/js/tb_glyphs.js"', lg)
+        self.assertIn("TBGlyphs.build(c.title || a.title", lg)  # W-3 口径
+        js = (pages.parents[1] / "static" / "js" / "tb_glyphs.js").read_text(encoding="utf-8")
+        self.assertIn("__hw", js)
+        # 实弹镜像修复（2026-11-26）：笔画数据 Y 向上，渲染器必须整组翻正，
+        # 否则逐笔写出的汉字上下镜像（官方 hanzi-writer 同 transform 做法）
+        self.assertIn('translate(0,900) scale(1,-1)', js)
+        # 逐字排队（实弹反馈：所有字齐步开写很怪）：全局时间线变量必须在位
+        self.assertIn("__hwNext", js)
+        # m-4：失败路径不得入缓存（只成功 .then 里写 cache）
+        self.assertNotIn(".catch(function () { return scriptFor({}); })\n                .then", js)
 
     # ---------------- ④ 指导语定式
     def test_assign_directives_mention_auto_stage(self):
@@ -4049,143 +4681,429 @@ class PrincipleStageFuseTest(unittest.TestCase):
                                                   "label": "一道题"})
         self.assertIn("原理图已自动后台生成", err_txt)
 
-    # ---------------- ① 自动开工：起→复用→就绪→宣布
-    def test_auto_open_kp_start_reuse_ready_announce(self):
-        self._fake_llm()
-        r = LB.auto_open_stage(self.uid, "kp", self.kp, "三角形中位线定理")
-        self.assertTrue(r["started"])
+    # ---------------- ① 状态机/上限/投屏/转述
+    def test_plan_caps_and_state_machine(self):
+        """规划硬护栏（2026-11-25 用户裁定：数量 AI 自定，AI 课程≤8 只是防抽风
+        截断、实验≤1）+ 进度中 list_view 如实反映 planned/generating
+        （黑板面板清单的直接数据源）。"""
+        self.plan_raw = json.dumps({
+            "principles": [{"title": f"AI课程{i}", "intent": "讲透核心"} for i in range(10)],
+            "labs": [{"title": f"实验{i}", "intent": "动手验证"} for i in range(2)]})
+        self.assertTrue(self._open()["started"])
+        rs = self._wait_rows(9)                       # 12 项被硬闸削成 8+1
+        self.assertEqual(sorted(x["kind"] for x in rs),
+                         ["lab"] + ["principle"] * 8)
+        states = [v["state"] for v in LA.list_view(self.uid, self.key)]
+        self.assertIn("generating", states)           # 首张卡在假 LLM 门里
+        self.assertIn("planned", states)              # 后面排队未开工（串行）
+        self.release.set()
+        rs = self._wait_terminal(9)
+        self.assertEqual({x["state"] for x in rs}, {"ready"})
+        self.assertTrue(all(v["has_content"]
+                            for v in LA.list_view(self.uid, self.key)))
+        self.assertEqual(self._n("课级视觉规划"), 1)
+        self.assertEqual(self._npr(), 8)
+        self.assertEqual(self._n("课文实验图生成"), 1)
+
+    def test_canvas_switch_falls_back_legacy_track(self):
+        """灰度开关回退保险（Sitor 借鉴轮 Phase 1）：_PRINCIPLE_STYLE 改回
+        "canvas" 时整链（场景、校验、payload、投屏快照）都走旧整页 HTML 轨，
+        证明开关真实可回退而非单向切换。"""
+        orig = LA._PRINCIPLE_STYLE
+        LA._PRINCIPLE_STYLE = "canvas"
+        try:
+            self.assertTrue(self._open()["started"])
+            self._wait_rows(1)
+            self.release.set()
+            rs = self._wait_terminal()
+            self.assertEqual(rs[0]["state"], "ready")
+            self.assertEqual(self._n("黑板原理图舞台"), 1)
+            self.assertEqual(self._n("黑板板书剧本"), 0)
+            self.assertEqual(self._anim()["canvas_html"], self.CANVAS)
+        finally:
+            LA._PRINCIPLE_STYLE = orig
+
+    def test_auto_project_and_notice_each_once(self):
+        """首张原理图 ready → 自动投屏（anim 即当前投屏资产指针）；
+        转述逐张一次不重复（notice_announced 防重复播报）。"""
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(2)
+        self.release.set()
+        rs = self._wait_terminal(2)
+        pid = [x for x in rs if x["kind"] == "principle"][0]["id"]
         a = self._anim()
-        self.assertEqual(a["state"], "generating")
-        self.assertEqual(a["style"], "principle")
-        self.assertEqual(a["src"], {"kind": "kp", "id": self.kp})
-        self.assertIn("三角形中位线定理·原理图", a["title"])
-        # 同源重复指派（用户反复点入口）：复用不重开不双扣分
-        r2 = LB.auto_open_stage(self.uid, "kp", self.kp, "三角形中位线定理")
-        self.assertFalse(r2["started"])
-        self.assertEqual(r2["reused"], "generating")
-        # 生成期间照常讲课不阻塞
-        self.assertIn("已写上黑板",
-                      LB.execute_tool("board_write", {"content": "概念卡"}, self.uid))
-        self.assertEqual(len(self.prompts), 1)   # 没多烧一次 LLM
-        self.assertIn("中位线", self.prompts[0][0])   # 素材进了提示词
+        self.assertEqual(a["state"], "ready")
+        self.assertEqual(a["src"], {"asset": pid, "key": self.key})
+        if LA._PRINCIPLE_STYLE == "ops":
+            self.assertEqual([o["id"] for o in a["ops"]],
+                             [o["id"] for o in self._ops()["ops"]])
+            self.assertEqual(a["canvas_html"], "")  # ops 轨无整页画布：宿主分流判据依赖此
+        else:
+            self.assertEqual(a["canvas_html"], self.CANVAS)
+        self.assertEqual(len(a["steps"]), 5)          # 舞台契约推步链全量兼容
+        t = LB.execute_tool("board_write", {"content": "概念卡"}, self.uid)
+        self.assertIn("[舞台就绪]", t)                 # 台上那张按舞台口径播
+        self.assertIn("[资产就绪]《中位线交互实验》", t)   # 实验按清单增量播
+        p2 = LB.execute_tool("board_highlight", {"item_id": -1}, self.uid)
+        self.assertNotIn("资产就绪", p2)               # 已播过的不再嘨
+        self.assertNotIn("舞台就绪", p2)
+
+    def test_second_principle_ready_tail_orders_project(self):
+        """未投屏的原理图就绪尾注从严（2026-11-24 验收三轮：旧文案只是
+        「也可以调 board_show_asset」弱建议，实弹课两图就绪整课没投——
+        幕布边说边画的正路必须递到老师嘴边并定为必选动作）。"""
+        self.plan_raw = json.dumps({"principles": [{"title": "原理图一", "intent": "一"},
+                                                   {"title": "原理图二", "intent": "二"}],
+                                   "labs": []})
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(2)
         self.release.set()
-        a = self._wait_ready()
-        self.assertEqual(len(a["steps"]), 5)
-        t = LB.execute_tool("board_write", {"content": "另一张"}, self.uid)
-        self.assertIn("[舞台就绪]", t)            # 确定性信号：老师看得见就绪
+        self._wait_terminal(2)
+        t = LB.execute_tool("board_write", {"content": "概念卡"}, self.uid)
+        self.assertIn("[资产就绪]《原理图二》", t)          # 没在台上的那张走清单播报
+        self.assertIn("讲到它对应的部分时立即 board_show_asset 投屏", t)
         self.assertIn("board_anim_step", t)
-        # 就绪后同源再指派：仍复用（不重置不重扣）
-        self.assertFalse(LB.auto_open_stage(self.uid, "kp", self.kp,
-                                            "三角形中位线定理")["started"])
 
-    def test_concurrent_same_src_assign_single_bill(self):
-        """评审融合轮 I-1 回归：两路同源指派并发到达→只开工一次只扣一次费。"""
-        self._fake_llm()                     # 不放门：先起线程停在假 LLM 里占住 generating
-        results = []
-        ts = [threading.Thread(target=lambda: results.append(LB.auto_open_stage(
-            self.uid, "kp", self.kp, "三角形中位线定理"))) for _ in range(2)]
-        for t in ts:
-            t.start()
-        for t in ts:
-            t.join(10)
-        self.assertEqual(len(results), 2)
-        self.assertEqual(sum(1 for r in results if r["started"]), 1)   # 恰一路开工
+    def test_project_gates_and_manual_no_hijack(self):
+        """投屏闸：仅 ready 原理图可投；auto 不劫持手动投屏；
+        覆写换投旧 gen 令牌失效（在飞产物自然丢弃）。"""
+        self.plan_raw = json.dumps({"principles": [{"title": "原理图一", "intent": ""},
+                                                   {"title": "原理图二", "intent": ""}],
+                                   "labs": []})
+        self.assertTrue(self._open()["started"])
+        rs = self._wait_rows(2)
+        pending = [x for x in rs if x["state"] == "planned"][0]["id"]
+        self.assertEqual(LB.project_asset(self.uid, pending),
+                         {"ok": False, "reason": "invalid"})    # 未 ready 拒投
         self.release.set()
-        self._wait_ready()
-        self.assertEqual(len(self.prompts), 1)   # 模型只被调一次，无双扣费
+        rs = self._wait_terminal(2)
+        ids = [x["id"] for x in sorted(rs, key=lambda r: r["aidx"])]
+        self.assertEqual(self._anim()["src"]["asset"], ids[0])  # auto 投了第一张
+        gen_old = self._anim()["gen"]
+        self.assertTrue(LB.project_asset(self.uid, ids[1])["ok"])   # 手动换投
+        self.assertTrue(LB._anim_stale(self.uid, gen_old))      # 旧令牌作废
+        self.assertEqual(LB.project_asset(self.uid, ids[0], auto=True),
+                         {"ok": False, "reason": "manual"})     # 不劫持老师意图
 
-    def test_stage_step_then_clear_keeps_ready_stage(self):
-        """擦板保住舞台（用户裁定 A）：只清板书卡，current/ready 原封不动。"""
-        self._fake_llm()
-        LB.auto_open_stage(self.uid, "kp", self.kp, "三角形中位线定理")
+    def test_show_asset_switch_flow(self):
+        """G4 实弹切图工具（用户报：学生点名讲第二张图，老师无工具可切屏）：
+        未就绪拒切、留空回菜单、序号/关键词切台、同图防覆写（不重置步进度）、
+        多命中不猜图、切台后 announced 已消费不双播[舞台就绪]。"""
+        self.plan_raw = json.dumps({"principles": [{"title": "原理图一", "intent": ""},
+                                                   {"title": "原理图二", "intent": ""}],
+                                   "labs": []})
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(2)
+        t = LB.execute_tool("board_show_asset", {"which": "1"}, self.uid)
+        self.assertIn("没图可投", t)                        # 还在生成/排队，未 ready 不切
         self.release.set()
-        self._wait_ready()
+        rs = self._wait_terminal(2)
+        ids = [x["id"] for x in sorted(rs, key=lambda r: r["aidx"])]
+        self.assertEqual(self._anim()["src"]["asset"], ids[0])   # auto 投了第一张
+        t = LB.execute_tool("board_show_asset", {}, self.uid)
+        self.assertIn("本课可切的原理图", t)                 # 留空＝查菜单
+        self.assertIn("原理图二", t)
+        LB.execute_tool("board_anim_step", {"step": 2}, self.uid)
+        gen0 = self._anim()["gen"]
+        t = LB.execute_tool("board_show_asset", {"which": "1"}, self.uid)
+        self.assertIn("舞台已经是", t)                      # 同图不重复覆写
+        self.assertEqual(self._anim()["gen"], gen0)
+        self.assertEqual(self._anim()["current"], 2)       # 正在讲的步进度不断片
+        t = LB.execute_tool("board_show_asset", {"which": "2"}, self.uid)
+        self.assertIn("舞台已投屏", t)
+        self.assertIn("board_anim_step(0)", t)
+        a = self._anim()
+        self.assertEqual(a["src"]["asset"], ids[1])
+        self.assertTrue(a["announced"])                    # 本返回已当面宣布
+        t = LB.execute_tool("board_show_asset", {"which": "原理图一"}, self.uid)
+        self.assertIn("舞台已投屏", t)                      # 关键词唯一命中
+        self.assertEqual(self._anim()["src"]["asset"], ids[0])
+        t = LB.execute_tool("board_highlight", {"item_id": -1}, self.uid)
+        self.assertNotIn("舞台就绪", t)                     # 不双说
+        t = LB.execute_tool("board_show_asset", {"which": "原理图"}, self.uid)
+        self.assertIn("没匹配到", t)                        # 多命中不猜图，退菜单
+        self.assertIn("本课可切的图", t)
+        t = LB.execute_tool("board_show_asset", {"which": "不存在的图"}, self.uid)
+        self.assertIn("没匹配到", t)
+
+    def test_show_asset_no_lesson(self):
+        """自由课（没起课生成，无 asset_key）：切图工具诚实回绝不臆造。"""
+        t = LB.execute_tool("board_show_asset", {}, self.uid)
+        self.assertIn("本课没有课级原理图", t)
+
+    def test_clear_keeps_projected_stage(self):
+        """擦板保住舞台（用户裁定口径沿用）：只清板书卡，anim/current 原封不动。"""
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(2)
+        self.release.set()
+        self._wait_terminal(2)
         LB.execute_tool("board_anim_step", {"step": 2}, self.uid)
         LB.execute_tool("board_clear", {}, self.uid)
         st = LB.get_state(self.uid)
-        self.assertEqual(st["items"], [])            # 板干净了
-        self.assertEqual(st["anim"]["state"], "ready")   # 舞台还在
+        self.assertEqual(st["items"], [])
+        self.assertEqual(st["anim"]["state"], "ready")
         self.assertEqual(st["anim"]["current"], 2)
 
-    def test_error_src_override_starts_new_gen(self):
-        """指派改口（src 不符）：覆写重开，旧结果由 gen 令牌自然丢弃。"""
-        self._fake_llm()
-        RMC.error_explain_pack = lambda uid, eid: {
-            "stem": "已知三角形两边中点，求证中位线性质", "subject": "数学"}
-        # 评审融合轮 M-4：所有猴子补丁集中进 setUp/tearDown 还原，用例内不再手写 finally
-        LB._lesson_pack_text = lambda uid, eid: {
-            "text": "【题目】中位线求证", "subject": "数学"}
-        r1 = LB.auto_open_stage(self.uid, "kp", self.kp, "三角形中位线定理")
+    def test_cross_user_isolation(self):
+        """隔离铁律：他人查/列/投自己的资产全部落空。"""
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(1)
         self.release.set()
-        self._wait_ready()
-        r2 = LB.auto_open_stage(self.uid, "error", 66, "另一课")
-        self.assertTrue(r2["started"])
-        a = self._anim()
-        # 假 LLM 门已开（release 早 set），后台线程可能瞬到 ready：
-        # 覆写证据以 src 变化为准，state 只要求不是旧 ready+旧 src 组合
-        self.assertIn(a["state"], ("generating", "ready"))
-        self.assertEqual(a["src"], {"kind": "error", "id": 66})
-        # title 不作覆写证据：就绪后 _finish_anim 用生成结果的 title 覆写，
-        # 假 LLM 两轮返回同一固定标题属正常业务行为；src 变化即铁证
+        rs = self._wait_terminal()
+        pid = rs[0]["id"]
+        other = "xza_other_" + uuid.uuid4().hex[:6]
+        self.assertIsNone(LA.get_row(other, pid))
+        self.assertEqual(LA.list_view(other, self.key), [])
+        self.assertEqual(LB.project_asset(other, pid), {"ok": False, "reason": "invalid"})
+        with LB._lock:
+            LB._boards.pop(other, None)
 
-    def test_failed_stage_restarts_and_falls_silent(self):
-        """生成失败：静默回落现有讲法（失败尾注可选）；同源指派可重开。"""
-        self._fake_llm(fail=True)
-        self.assertTrue(LB.auto_open_stage(self.uid, "kp", self.kp, "中位线")["started"])
-        self._wait_ready("error")
+    # ---------------- ② 兑底/重试/不阻塞/重做
+    def test_plan_all_fail_falls_back_single(self):
+        """规划两轮都吐垃圾 → 诚实兑底 1 张原理图（title=label），起课不空转。"""
+        self.plan_raw = "抱歉，我无法按 JSON 格式输出"
+        self.fails["plan"] = 2
+        self.assertTrue(self._open(label="三角形中位线定理")["started"])
+        self.release.set()
+        rs = self._wait_terminal()
+        self.assertEqual([(x["kind"], x["state"]) for x in rs],
+                         [("principle", "ready")])
+        self.assertEqual(rs[0]["title"], "三角形中位线定理")
+        self.assertEqual(self._n("课级视觉规划"), 2)   # 只烧两次小呼
+
+    def test_transient_failure_self_heals_via_retry(self):
+        """单张前两轮失败第三轮成功 → ready（重试纪律同 2026-11-19 热修）。"""
+        self.fails["principle"] = 2
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(1)
+        self.release.set()
+        rs = self._wait_terminal()
+        pr = [x for x in rs if x["kind"] == "principle"][0]
+        self.assertEqual(pr["state"], "ready")
+        self.assertEqual(self._npr(), 3)   # 恰 3 次不多烧
+        self.assertGreaterEqual(pr["attempts"], 3)
+        # 外呼异常（RuntimeError）回灌中性话术，不得谎称「校验拒绝」（评审 m-2）
+        gen = self._prGen()
+        self.assertNotIn("生成调用失败", gen[0][0])
+        self.assertIn("上一轮生成调用失败", gen[1][0])
+        self.assertNotIn("上一版输出被服务端校验拒绝", gen[1][0])
+
+    def test_retry_prompt_carries_reject_feedback(self):
+        """2026-11-20 用户裁定「提示词硬约束」路线：校验拒（ValueError）后的
+        重试必须把拒因原文+DOM 字面量禁令回灌提示词；首轮不含。
+        断言串取仅存在于回灌块的唯一短语，防被提示词自带文案假阳性掩盖（评审 M-1）。"""
+        self.plan_raw = json.dumps({"principles": [{"title": "中位线原理图",
+                                                  "intent": ""}], "labs": []})
+        self.reject = ("erase（wipe）引用了不存在或后出现的 id：zz（只能擦本步或"
+                       "之前步已画出的动作）")   # ops 型结构拒因（board_ops 实际文案）
+        self.fails["principle"] = 1                     # 第一轮被拒，第二轮成功
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(1)
+        self.release.set()
+        rs = self._wait_terminal()
+        self.assertEqual(rs[0]["state"], "ready")
+        gen = self._prGen()
+        self.assertEqual(len(gen), 2)
+        self.assertNotIn("上一版输出被服务端校验拒绝", gen[0][0])
+        self.assertIn("上一版输出被服务端校验拒绝", gen[1][0])
+        self.assertIn(self.reject, gen[1][0])           # 拒因原文携带
+        if LA._PRINCIPLE_STYLE == "ops":
+            # 评审 W-1：ops 轨纯数据，DOM 禁令不得随回灌块注入（JS 术语诱导脏输出）
+            self.assertNotIn("括号里必须直接写字符串字面量", gen[1][0])
+        else:
+            self.assertIn("括号里必须直接写字符串字面量", gen[1][0])   # 唯一于回灌块
+        self.assertNotIn("括号里必须直接写字符串字面量", gen[0][0])
+
+    def test_card_final_error_not_blocking_next(self):
+        """首张三连败 → error 如实落位带原因；后面实验张照常生成（一张毁一课不重演）。"""
+        self.fails["principle"] = 99
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(2)
+        self.release.set()
+        rs = self._wait_terminal(2)
+        st = {x["kind"]: x for x in rs}
+        self.assertEqual(st["principle"]["state"], "error")
+        self.assertIn("模型探底", st["principle"]["error"])
+        self.assertEqual(st["lab"]["state"], "ready")   # 不被阻塞，照常就绪
         t = LB.execute_tool("board_write", {"content": "照常讲课"}, self.uid)
-        self.assertIn("已写上黑板", t)
-        self.assertIn("[舞台失败]", t)   # 一次性尾注：不阻断不惩罚，老师可转述可不转
-        # 失败后同源指派：重开（再给一次机会，与弹窗版 failed 不缓存同口径）
-        self.release.set()
-        self._fake_llm()
-        self.assertTrue(LB.auto_open_stage(self.uid, "kp", self.kp, "中位线")["started"])
-        self.release.set()
-        self._wait_ready()
+        self.assertIn("[资产失败]", t)                   # 终败尾注一次性播报
+        self.assertNotIn("[舞台就绪]", t)                # 台上没图不谎报
 
-    def test_no_material_and_credits_skip_silently(self):
-        """素材取不到/积分不足：不开工不留假 anim，讲课链路零痕迹。"""
-        self._fake_llm()
-        RMC.error_explain_pack = lambda uid, eid: None
-        LB._lesson_pack_text = lambda uid, eid: None
-        r = LB.auto_open_stage(self.uid, "error", 99, "没这题")
-        self.assertFalse(r["started"])
-        self.assertEqual(r["reason"], "no_material")
-        self.assertIsNone(self._anim())
-        # 积分不足且无自带模型配置：静默 skip（先清库，模拟「无现成产物可复用」——
-        # 成本轮规则 2：有库产物时根本不预检积分，秒回才是预期行为）
+    def test_refresh_busy_and_deep_overwrite(self):
+        """重做：生成中拒双开/查无 id 诚实拒；deep=True 开思考；覆盖同一行不新增。"""
+        self.plan_raw = json.dumps({"principles": [{"title": "中位线原理图",
+                                                  "intent": ""}], "labs": []})
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(1)
         self.release.set()
-        LB.auto_open_stage(self.uid, "kp", self.kp, "三角形中位线定理")
-        self._wait_ready()
-        cr.precheck = lambda uid: {"allowed": False, "balance": 0}
-        LB._boards.pop(self.uid, None)
-        self._wait_archived("kp", self.kp)   # 等上一轮归档落库再清，不撞写库窗口
-        self._wipe_pc()
-        r2 = LB.auto_open_stage(self.uid, "kp", self.kp, "三角形中位线定理")
-        self.assertFalse(r2["started"])
-        self.assertEqual(r2["reason"], "credits")
+        pid = self._wait_terminal()[0]["id"]
+        self.release.clear()                             # 下一次生成调用再卡门
+        self.assertTrue(LA.refresh_one(self.uid, pid)["started"])
+        self.assertEqual(LA.refresh_one(self.uid, pid)["reason"], "busy")
+        self.assertEqual(LA.refresh_one(self.uid, 99999999)["reason"], "missing")
+        self.assertEqual(self._rows()[0]["state"], "generating")
+        self.release.set()
+        rs = self._wait_terminal()
+        self.assertEqual(len(rs), 1)                     # 覆盖同一行
+        self.assertEqual(rs[0]["state"], "ready")
+        LA.refresh_one(self.uid, pid, deep=True)
+        self._wait_terminal()
+        gen_calls = self._prGen()
+        self.assertEqual(gen_calls[-1][2].get("thinking"), "on")   # 深度重做开思考
 
-    # ---------------- ①b 库回源复用（成本优化轮 2026-11-10，规则 2）
-    def test_stage_cache_reuse_after_restart(self):
-        """同 kp 库中已有产物 → 内存清空（=重启）后再指派：零外呼零扣分直接 ready。"""
-        self._fake_llm()
-        self.assertTrue(LB.auto_open_stage(self.uid, "kp", self.kp, "中位线")["started"])
-        self.release.set()
-        self._wait_ready()
-        self._wait_archived("kp", self.kp)   # 归档落库后才能回源，同样避开写库窗口
+    # ---------------- ⑤ 闸/防抖/rotate/指派链
+    def test_debounce_reuse_and_rotate_resets(self):
+        """同 key 已有行：再开 reused 零新呼；asset_key 进 state；rotate 归零。"""
+        self.assertTrue(self._open()["started"])
+        self._wait_rows(1)                               # 首行落库后再调（防抖在行级）
         n0 = len(self.prompts)
-        LB._boards.pop(self.uid, None)          # 模拟服务重启：内存舞台丢，库里还有
-        r = LB.auto_open_stage(self.uid, "kp", self.kp, "中位线")
-        self.assertFalse(r["started"])
-        self.assertEqual(r["reused"], "cache")
-        self.assertEqual(len(self.prompts), n0)  # 全程零新外呼
-        a = self._anim()
-        self.assertEqual(a["state"], "ready")
-        self.assertEqual(a["canvas_html"], self.CANVAS)
-        # 回源行确实是 _anim_worker 成功落位时归档的（mode 已归档口径）
+        r2 = LA.plan_and_open(self.uid, self.key, "料", "数学", "中位线")
+        self.assertFalse(r2["started"])
+        self.assertEqual(r2["reused"], "exists")
+        self.assertEqual(len(self.prompts), n0)          # 零新外呼零新扣分
+        self.release.set()
+        self._wait_terminal()
+        LB.set_asset_key(self.uid, self.key)
+        self.assertEqual((LB.get_state(self.uid) or {}).get("asset_key"), self.key)
+        with LB._lock:
+            LB._rotate_lesson_locked(LB._board(self.uid))   # 换课归零
+        self.assertIsNone((LB.get_state(self.uid) or {}).get("asset_key"))
+        with LB._lock:
+            self.assertEqual(LB._board(self.uid)["notice_announced"], [])
+        self.assertTrue(LA.plan_and_open(
+            self.uid, "tk_new_" + uuid.uuid4().hex[:6], "料", "数学", "新课")["started"])
+
+    def test_inflight_dedup_blocks_double_open(self):
+        """在飞去重（2026-11-26 实弹反馈：连击同键四开 worker 打爆 GLM 429）：
+        规划在飞行未落地期间再调同键 → reused:opening 不双开；worker 收工自动放闸。
+        桩住 _open_worker 慢返回，窗口确定性可控（不碰真 LLM 不插真行）。"""
+        orig = LA._open_worker
+        entered, hold = threading.Event(), threading.Event()
+
+        def _slow(uid, asset_key, material, subject, label):
+            entered.set()
+            hold.wait(10)
+
+        LA._open_worker = _slow
+        k = "tk_" + uuid.uuid4().hex[:8]
+        try:
+            self.assertTrue(LA.plan_and_open(self.uid, k, "料", "数学", "中位线")["started"])
+            self.assertTrue(entered.wait(5))
+            r2 = LA.plan_and_open(self.uid, k, "料", "数学", "中位线")
+            self.assertFalse(r2["started"])
+            self.assertEqual(r2["reused"], "opening")     # 不双开：行未落地 rows() 闸看不到
+            self.assertEqual(LA.rows(self.uid, k), [])    # 确实无行（拒的就是 rows 盲区窗口）
+            hold.set()
+            for _ in range(100):                          # 等 worker 线程 finally 放闸
+                if (str(self.uid), k) not in LA._open_inflight:
+                    break
+                time.sleep(0.05)
+            self.assertNotIn((str(self.uid), k), LA._open_inflight)
+        finally:
+            LA._open_worker = orig
+            hold.set()
+
+    def test_resume_reclaims_zombies_and_requeues_planned(self):
+        """孤儿续产（2026-11-26 实弹「一直生成中」修复）：重启掉线程后的
+        超时僵尸 generating 回收续产；新鲜 generating（心跳窗口内）不碰；
+        planned 接手；在飞闸占用时跳过；收工放闸幂等。桩住 _gen_row 不碰真 LLM。"""
+        key = "tk_" + uuid.uuid4().hex[:8]
+        old = time.strftime("%Y-%m-%d %H:%M:%S",
+                            time.gmtime(time.time() - LA._GEN_STALE_S - 60))
+        fresh = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+        ids = {}
+        with LA._db() as conn:
+            for kind, aidx, state, upd in (("principle", 1, "generating", old),
+                                           ("lab", 1, "planned", fresh),
+                                           ("principle", 2, "generating", fresh)):
+                cur = conn.execute(
+                    "INSERT INTO lesson_assets (user_id, asset_key, kind, aidx, "
+                    "title, intent, material, subject, state, updated_time) "
+                    "VALUES (?, ?, ?, ?, ?, '', '料', '数学', ?, ?) RETURNING id",
+                    (str(self.uid), key, kind, aidx, f"{kind}{aidx}", state, upd))
+                ids[(kind, aidx)] = cur.fetchone()[0]
+        zombie, planned, live = (ids[("principle", 1)], ids[("lab", 1)],
+                                ids[("principle", 2)])
+        orig = LA._gen_row
+        seen = []
+
+        def fake(uid, rid, thinking=False):
+            seen.append(rid)
+            LA._set_state(uid, rid, "ready", content={"title": "产物"})
+            return LA.get_row(uid, rid)
+
+        LA._gen_row = fake
+        try:
+            # 在飞闸占用（模拟规划链/另一续产 worker 在场）：静默跳过不双烧
+            with LA._open_inflight_lock:
+                LA._open_inflight.add((str(self.uid), key))
+            r0 = LA.resume_stale(self.uid, key)
+            self.assertFalse(r0["resumed"])
+            self.assertEqual(r0["reason"], "opening")
+            with LA._open_inflight_lock:
+                LA._open_inflight.discard((str(self.uid), key))
+            # 无主窗口：僵尸回收 + planned 接手（行序 kind+aidx，lab 在 principle 后）
+            r = LA.resume_stale(self.uid, key)
+            self.assertTrue(r["resumed"])
+            self.assertEqual(sorted(r["ids"]), sorted([zombie, planned]))
+            for _ in range(100):                       # 等续产 worker 收工
+                st = {x["id"]: x["state"] for x in LA.rows(self.uid, key)}
+                if st[zombie] == "ready" and st[planned] == "ready":
+                    break
+                time.sleep(0.05)
+            self.assertIn(zombie, seen)                # 超时僵尸被回收并续产
+            self.assertIn(planned, seen)
+            self.assertNotIn(live, seen)               # 新鲜 generating 不碰
+            self.assertNotIn((str(self.uid), key), LA._open_inflight)  # 收工放闸
+            # 幂等：无 pending 行白返不起线程
+            self.assertFalse(LA.resume_stale(self.uid, key)["resumed"])
+        finally:
+            LA._gen_row = orig
+            with LA._db() as conn:
+                conn.execute("DELETE FROM lesson_assets WHERE user_id = ? "
+                             "AND asset_key = ?", (str(self.uid), key))
+
+    def test_no_material_and_credits_gates(self):
+        """无料/积分不足：不起工不落行零外呼，不留假 anim；自有 key 用户绕闸。"""
+        self.assertEqual(LA.plan_and_open(self.uid, "tk_mat", "   ")["reason"],
+                         "no_material")
+        cr.precheck = lambda uid: {"allowed": False, "balance": 0}
+        key2 = "tk_credits"
+        self.assertEqual(LA.plan_and_open(self.uid, key2, "料", "数学", "中位线")
+                         ["reason"], "credits")
+        # 拒因路径必须卸在飞闸（2026-11-26 在飞去重修复）：否则充值后再点被误拦 opening
+        self.assertNotIn((str(self.uid), key2), LA._open_inflight)
+        self.assertEqual(len(self.prompts), 0)
+        self.assertEqual(LA.rows(self.uid, "tk_mat"), [])
+        self.assertEqual(LA.rows(self.uid, key2), [])
+        self.assertIsNone(self._anim())
+        cr.get_user_llm_config = lambda uid: {"model": "own"}
+        self.assertTrue(LA.plan_and_open(self.uid, key2, "料", "数学",
+                                         "中位线")["started"])   # 自有 key 不拦
+        self.release.set()
+        self._wait_terminal(key=key2)
+
+    def test_open_for_assign_kp_material_and_archive(self):
+        """指派统一链：kp 素材进规划提示词、asset_key=「kp:<id>」上黑板、
+        ready 后归档 PC 镜像（微课列表「导出到微课」入口不回归）。"""
+        self.release.set()
+        r = LA.open_for_assign(self.uid, "kp", self.kp, "三角形中位线定理")
+        self.assertTrue(r["started"])
+        key = f"kp:{self.kp}"
+        self.assertEqual((LB.get_state(self.uid) or {}).get("asset_key"), key)
+        rs = self._wait_terminal(key=key)
+        self.assertEqual({x["state"] for x in rs}, {"ready"})
+        self.assertIn("中点", self.prompts[0][0])        # kp desc 进了规划素材
+        self.assertIn("中位线", self.prompts[0][0])
         from services import principle_cache as PC
-        hit = PC.latest(self.uid, "kp", self.kp)
+        hit = PC.latest(self.uid, "kp", self.kp)         # 归档镜像在位
         self.assertIsNotNone(hit)
+        if LA._PRINCIPLE_STYLE == "ops":
+            self.assertEqual(hit["content"]["style"], "ops")
+            self.assertEqual([o["id"] for o in hit["content"]["ops"]],
+                             [o["id"] for o in self._ops()["ops"]])
+        else:
+            self.assertEqual(hit["content"]["canvas_html"], self.CANVAS)
         self.assertEqual(hit["content"]["mode"], "off")
 
 
@@ -4376,14 +5294,15 @@ class QUnboardedMirrorTest(unittest.TestCase):
         self.assertIn("你已经答了学生 9 次追问", self._probe())
 
 
-class TalkUnboardedMirrorTest(unittest.TestCase):
-    """说了没写镜（2026-11-17 用户报障「面板一直说话、板书不更新」）：
-    老师连续口播 ≥_TALK_UNBOARDED_MIN 字而黑板一笔没添，下次工具返回拦嘴；
-    任何上板/改写/擦板清零。与讲了没写镜（盯学生追问）互补：这镜盯老师
-    自己干讲。纯板面状态机不碰 DB；探针同 QUnboardedMirrorTest 口径。"""
+class SentenceMirrorTest(unittest.TestCase):
+    """句级板书硬纪律镜（2026-11-19 用户裁定：「每一句话必须在板书上有落点，
+    不是最好，是强制」，替代旧 260 字说了没写镜）：内容句没上板 ≥1 句即拦嘴
+    （上板/改写/擦卡/擦板清零）；内容句没红点可指即递〔〕法（跟随命中或焦点
+    移动清零）；寒暄/过渡句豁免。触发式：镜只读不消费，每次工具返回都提醒
+    直到改正。纯内存状态机；探针同 QUnboardedMirrorTest 口径。"""
 
     def setUp(self):
-        self.uid = "tmir_" + uuid.uuid4().hex[:10]
+        self.uid = "smir_" + uuid.uuid4().hex[:10]
 
     def tearDown(self):
         LB._boards.pop(self.uid, None)
@@ -4391,56 +5310,552 @@ class TalkUnboardedMirrorTest(unittest.TestCase):
     def _probe(self):
         return LB.execute_tool("board_highlight", {"item_id": -1}, self.uid)
 
-    def _talk(self, n, role="teacher", tag="讲"):
-        """报 n 字口播：单句受 _SPEECH_TEXT_MAX=200 截断，分多句报。"""
-        sent = 0
-        while sent < n:
-            chunk = min(150, n - sent)
-            LB.append_speech(self.uid, role, tag * chunk)
-            sent += chunk
+    def _write(self, content, kind="step"):
+        return LB.execute_tool("board_write", {"kind": kind, "content": content},
+                               self.uid)
 
-    def test_t1_below_threshold_no_mirror(self):
-        """正常边讲边写节奏量级（约 200 字）不拦嘴。"""
-        self._talk(200)
-        self.assertNotIn("黑板一笔没添", self._probe())
+    # ---- 内容句/寒暄分类边界（用户裁定口径：内容句强制、寒暄豁免）
+    def test_c1_chitchat_exempt(self):
+        for s in ("懂了吗？", "好，接下来，我们看下一个", "嗯", "对不对",
+                  "大家看黑板", "先到这里，休息一下吧"):
+            self.assertFalse(LB._is_content_sentence(s), s)
 
-    def test_t2_over_threshold_mirror(self):
-        self._talk(300)
-        self.assertIn("黑板一笔没添", self._probe())
-        self.assertIn("board_draw", self._probe())
+    def test_c2_content_sentence_detect(self):
+        self.assertTrue(LB._is_content_sentence("矩阵乘法不满足交换律，这点要记牢"))
+        self.assertTrue(LB._is_content_sentence("行列式的值"))      # 短句带术语
+        self.assertTrue(LB._is_content_sentence("x 等于 2"))      # 式子线索
+        self.assertFalse(LB._is_content_sentence(""))
+        self.assertFalse(LB._is_content_sentence("好的"))
 
-    def test_t3_board_write_clears(self):
-        """写卡动作清零：写卡自身不带镜，后续探针也不带。"""
-        self._talk(300)
-        t = LB.execute_tool("board_write", {"kind": "step", "content": "收拢上板"}, self.uid)
-        self.assertNotIn("黑板一笔没添", t)
-        self.assertNotIn("黑板一笔没添", self._probe())
+    def test_c3_content_not_boarded_blocks(self):
+        LB.append_speech(self.uid, "teacher", "两个转置矩阵相乘的结果要逐元素验证")
+        t = self._probe()
+        self.assertIn("没上板", t)
+        self.assertIn("board_write", t)
+        self.assertIn("没上板", self._probe())   # 触发式：不消费，直到改正
 
-    def test_t4_replace_and_clear_also_reset(self):
-        """改写卡/擦板同清零口径（板在跟着嘴动就不拦）。"""
-        LB.execute_tool("board_write", {"kind": "step", "content": "卡一"}, self.uid)
+    def test_c4_write_clears(self):
+        LB.append_speech(self.uid, "teacher", "两个转置矩阵相乘的结果要逐元素验证")
+        self.assertIn("没上板", self._probe())
+        t = self._write("转置乘法的验证方法要点")
+        self.assertNotIn("没上板", t)
+        self.assertNotIn("没上板", self._probe())
+
+    def test_c5_replace_remove_clear_also_reset(self):
+        """改写/擦卡/擦板都是板书动作：一律清零（不翻旧账）。"""
+        self._write("第一张卡的内容先写这里")
         with LB._lock:
             cid = LB._board(self.uid)["items"][-1]["id"]
-        self._talk(300)
-        self.assertIn("黑板一笔没添", self._probe())
-        LB.execute_tool("board_replace", {"item_id": cid, "content": "改写"}, self.uid)
-        self.assertNotIn("黑板一笔没添", self._probe())
-        self._talk(300)
+        LB.append_speech(self.uid, "teacher", "现在把刚才的结论重新整理一下说法")
+        self.assertIn("没上板", self._probe())
+        LB.execute_tool("board_replace", {"item_id": cid, "content": "改写后的新结论"},
+                        self.uid)
+        self.assertNotIn("没上板", self._probe())
+        LB.append_speech(self.uid, "teacher", "再换一种说法把这个结论讲清楚")
+        LB.execute_tool("board_remove", {"item_id": cid}, self.uid)
+        self.assertNotIn("没上板", self._probe())
+        LB.append_speech(self.uid, "teacher", "又一次只说不写的长内容句子")
         LB.execute_tool("board_clear", {}, self.uid)
-        self.assertNotIn("黑板一笔没添", self._probe())
+        self.assertNotIn("没上板", self._probe())
 
-    def test_t5_student_speech_not_counted(self):
-        """学生的话不记账：这镜只盯老师嘴，学生长段发言不得误伤。"""
-        self._talk(300, role="student", tag="我")
-        self.assertNotIn("黑板一笔没添", self._probe())
+    def test_c6_escalation_count(self):
+        """连多句未上板：镜里报句数升级（只拦不翻旧账，但老师能看到拖了几句）。"""
+        LB.append_speech(self.uid, "teacher", "第一句先把括号展开整理成标准形")
+        LB.append_speech(self.uid, "teacher", "第二句再代入数值把结果算出来")
+        self.assertIn("连着 2 句", self._probe())
 
-    def test_t6_cumulative_across_sentences(self):
-        """跨句累计：单句都在阈下，累加过阈仍拦（镜盯的是总口播量）。"""
-        for _ in range(2):
-            LB.append_speech(self.uid, "teacher", "讲" * 100)
-        self.assertNotIn("黑板一笔没添", self._probe())
-        LB.append_speech(self.uid, "teacher", "讲" * 70)
-        self.assertIn("黑板一笔没添", self._probe())
+    def test_c7_student_not_counted(self):
+        """学生的话不记句级账：这镜只盯老师的嘴。"""
+        LB.append_speech(self.uid, "student", "矩阵乘法为什么不满足交换律呢老师")
+        self.assertNotIn("没上板", self._probe())
+
+    def test_c8_follow_hit_clears_focus_debt(self):
+        """跟随命中（句中出现板上锚/标记名）=红点跟上了嘴：递法不出现；
+        但跟随不抵上板账——没写卡仍拦「没上板」。"""
+        self._write("〔转置〕运算满足两条线性性质")
+        LB.append_speech(self.uid, "teacher", "我们来看转置运算的第二条性质")
+        t = self._probe()
+        self.assertNotIn("没有可指的地方", t)
+        self.assertIn("没上板", t)
+
+    def test_c11_dry_strikes_escalate(self):
+        """干讲拦嘴逐次升级（2026-11-24 验收三轮：实弹课被拦一次写一卡后
+        又连讲 12 句，单次提醒对弱模型无成本）：首拦只递方法不报次数，
+        第 2 次起报「第 N 次拦你干讲」硬指令；上板动作不清 strikes 账——
+        拦而不改、改后又犯，次数照涨。"""
+        LB.append_speech(self.uid, "teacher", "先把括号展开整理成标准形式再比较")
+        t1 = self._probe()
+        self.assertIn("没上板", t1)
+        self.assertNotIn("次拦你干讲", t1)          # 首拦不报次数
+        t2 = self._probe()
+        self.assertIn("第 2 次拦你干讲", t2)
+        self.assertIn("board_show_asset", t2)         # 升级文案递投屏出路
+        self._write("展开后的标准形与比较结论")       # 改正：nb 清零，镜不触发
+        with LB._lock:
+            self.assertEqual(LB._board(self.uid)["dry_strikes"], 2)
+        LB.append_speech(self.uid, "teacher", "再代一个特殊值验证刚才的不等关系")
+        self.assertIn("第 3 次拦你干讲", self._probe())  # 写卡不消旧账，再犯续涨
+
+    def test_c12_clear_resets_strikes(self):
+        """擦板=新课开账：dry_strikes 与 tn_strikes 同口径归零（2026-11-24）。"""
+        LB.append_speech(self.uid, "teacher", "连着两句先说第一句长内容把式子摆出来")
+        LB.append_speech(self.uid, "teacher", "第二句再把系数对比讲清楚一些")
+        self._probe()                                  # strikes=1
+        self.assertIn("第 2 次拦你干讲", self._probe())  # strikes=2
+        LB.execute_tool("board_clear", {}, self.uid)
+        LB.append_speech(self.uid, "teacher", "新课开讲先把这章的框架搭起来")
+        self.assertNotIn("次拦你干讲", self._probe())   # 重新开账，首拦不报次数
+
+    def test_c9_no_focus_hint_offered(self):
+        """跟随连不中、焦点也没动：递〔〕法（红点跟嘴方法递到）。"""
+        self._write("这道题的解法整体分两大段来讲")
+        LB.append_speech(self.uid, "teacher", "第一段先把括号展开整理成标准形")
+        LB.append_speech(self.uid, "teacher", "第二段再代入数值把结果慢慢算出来")
+        t = self._probe()
+        self.assertIn("没有可指的地方", t)
+        self.assertIn("〔〕", t)
+
+
+class SlowDensityMirrorTest(unittest.TestCase):
+    """密度镜（2026-11-24 密度镜轮，实弹《转置》课 11 次上板但节奏是
+    「讲 7~14 句→写 1 卡」，上板即清零旧法把缝里没上板的句子全豁免、
+    干讲镜整课 0 触发）：上板/改写/擦卡前已讲 ≥ _SLOW_GAP_MIN 句即当场
+    递「写得慢」并逐次升级；擦板不递但清账；与 dry_strikes 两账独立。"""
+
+    def setUp(self):
+        self.uid = "sdmr_" + uuid.uuid4().hex[:10]
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _say(self, n=3):
+        for i in range(n):
+            LB.append_speech(self.uid, "teacher",
+                             f"第{i + 1}条性质先把转置的结论讲清楚明白")
+
+    def _write(self, content, kind="step"):
+        return LB.execute_tool("board_write", {"kind": kind, "content": content},
+                               self.uid)
+
+    def _probe(self):
+        return LB.execute_tool("board_highlight", {"item_id": -1}, self.uid)
+
+    def test_d1_slow_write_flagged_once(self):
+        self._say(3)
+        t = self._write("转置的转置等于它自己这条性质要点")
+        self.assertIn("写得慢", t)
+        self.assertIn("只落了这一张卡", t)
+        self.assertNotIn("没上板", t)            # 上板已清 nb，dry 账不误伤
+        with LB._lock:
+            b = LB._board(self.uid)
+            self.assertEqual(b["slow_strikes"], 1)
+            self.assertEqual(b["slow_gap"], 0)    # 当场消费，非触发式重递
+        self.assertNotIn("写得慢", self._probe())  # 递过一次就收
+
+    def test_d2_fast_rhythm_not_flagged(self):
+        self._say(2)                             # < 阈值 3，正常跟写不误伤
+        t = self._write("刚讲完就写的卡")
+        self.assertNotIn("写得慢", t)
+        with LB._lock:
+            self.assertEqual(LB._board(self.uid)["slow_strikes"], 0)
+
+    def test_d3_second_slow_write_escalates(self):
+        self._say(4)
+        self._write("第一条性质单独成卡写这里")
+        self._say(4)
+        t = self._write("第二条顺序反转规则单独成卡")
+        self.assertIn("写得慢", t)
+        self.assertIn("第 2 次抓到你写得慢", t)
+
+    def test_d4_replace_remove_also_flag(self):
+        """改写/擦卡也算上板动作：攒句后板动一样递慢写。"""
+        self._write("第一张卡内容先写这里")
+        with LB._lock:
+            cid = LB._board(self.uid)["items"][-1]["id"]
+        self._say(3)
+        t = LB.execute_tool("board_replace", {"item_id": cid,
+                                              "content": "改写后的结论卡"}, self.uid)
+        self.assertIn("写得慢", t)
+        self._say(3)
+        t = LB.execute_tool("board_remove", {"item_id": cid}, self.uid)
+        self.assertIn("写得慢", t)
+
+    def test_d5_clear_not_flagged_but_resets(self):
+        """擦板=换段正当动作不递话，但两账从头起（与 dry 同口径）。"""
+        self._say(3)
+        self._write("慢写一次先把账落下")            # strikes=1
+        self._say(3)
+        t = LB.execute_tool("board_clear", {}, self.uid)
+        self.assertNotIn("写得慢", t)
+        with LB._lock:
+            b = LB._board(self.uid)
+            self.assertEqual(b["slow_strikes"], 0)    # 擦板清账
+            self.assertEqual(b["slow_gap"], 0)
+        self._say(3)
+        t2 = self._write("擦板后再慢写重新首犯计")
+        self.assertIn("写得慢", t2)
+        self.assertNotIn("次抓到你写得慢", t2)        # 重新开账，首犯不报次数
+
+    def test_d6_rotate_resets_slow_ledger(self):
+        """换课不翻旧账：两账跨课归零（2026-11-24 与 dry 同口径）。"""
+        self._say(3)
+        self._write("换课前慢写一次")                 # strikes=1
+        LB.rotate_lesson(self.uid)
+        with LB._lock:
+            b = LB._board(self.uid)
+            self.assertEqual(b["slow_strikes"], 0)
+            self.assertEqual(b["slow_gap"], 0)
+
+    def test_d7_dry_ledger_untouched(self):
+        """密度镜与干讲镜并存不串账：非板书工具干讲仍走 dry，slow 不涨。"""
+        LB.append_speech(self.uid, "teacher", "连着讲第一句把括号展开整理成标准形")
+        LB.append_speech(self.uid, "teacher", "连着讲第二句再代入数值把结果算出来")
+        t = self._probe()                              # 非板书工具：dry 触发
+        self.assertIn("没上板", t)
+        self.assertNotIn("写得慢", t)                  # 没上板动作，slow 不沾
+        with LB._lock:
+            b = LB._board(self.uid)
+            self.assertEqual(b["dry_strikes"], 1)
+            self.assertEqual(b["slow_strikes"], 0)
+
+
+class DrawDebtMirrorTest(unittest.TestCase):
+    """画图欠账镜（2026-11-24 欠账镜轮，实弹课 board_draw 被拒一次后整课
+    19 张文字卡弃画不试、plot_lag 单次递话被充耳不闻）：拒收记 draw_debt，
+    偿账前每次工具返回触发式重递并逐次升级；成功画图偿账镜停；有欠账时
+    plot_lag 让位；擦板/换课清两账；镜递话落 xz_board.mirror 取证日志。"""
+
+    def setUp(self):
+        self.uid = "ddmr_" + uuid.uuid4().hex[:10]
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _bad_draw(self):
+        return LB.execute_tool("board_draw", {"spec": {"plot_type": "wiggle"}},
+                               self.uid)
+
+    def _good_draw(self):
+        return LB.execute_tool("board_draw", {"spec": {
+            "plot_type": "numberline", "range": [0, 5],
+            "points": [{"v": 1, "label": "A"}, {"v": 3, "label": "B"}]}},
+            self.uid)
+
+    def _probe(self):
+        return LB.execute_tool("board_highlight", {"item_id": -1}, self.uid)
+
+    def _debt(self):
+        with LB._lock:
+            b = LB._board(self.uid)
+            return b.get("draw_debt") or 0, b.get("draw_strikes") or 0
+
+    def test_f1_reject_chased_until_paid(self):
+        """拒收当场递话，偿账前每次工具返回都重递（触发式，仿 dry）。"""
+        t = self._bad_draw()
+        self.assertIn("还没补上", t)
+        self.assertIn("格式错", t)
+        self.assertEqual(self._debt(), (1, 1))
+        self.assertIn("还没补上", self._probe())    # 不消费，不偿账就一直递
+        self.assertEqual(self._debt(), (1, 2))      # debt 不涨，递话次数涨
+
+    def test_f2_successful_draw_pays_debt(self):
+        """成功画图=偿账：debt 清零镜停递；strikes 本课保留（再犯接着升）。"""
+        self._bad_draw()
+        self._probe()                                # 欠债未偿重递，strikes=2
+        t = self._good_draw()
+        self.assertNotIn("还没补上", t)              # core 先偿账，镜后读账
+        self.assertEqual(self._debt(), (0, 2))
+        self.assertNotIn("还没补上", self._probe())  # 债清了不再追递
+        self.assertEqual(self._debt(), (0, 2))
+
+    def test_f3_plot_lag_yields_to_debt(self):
+        """真覆盖让位分支（评审 CONSIDER-1）：欠账状态下攒了文字卡，
+        同一次返回里 plot_lag 碰到 n≥1 且 debt>0 才走让位（删让位代码必红）。
+        2026-11-25 硬闸后 debt>0 时 board_write 被拦不记账，没法自然攒卡，
+        改为锁内直接注入 n=1 钉让位分支本身。"""
+        self._bad_draw()                             # debt=1, cards_since_plot=0
+        with LB._lock:
+            LB._board(self.uid)["cards_since_plot"] = 1
+        t = self._probe()
+        self.assertIn("还没补上", t)                  # debt 镜主场
+        self.assertNotIn("打头阵", t)                 # plot_lag n≥1 却让位不叠
+        with LB._lock:
+            # 让位不等于免账：计数照常消费回 0，不攒账
+            self.assertEqual(LB._board(self.uid)["cards_since_plot"], 0)
+
+    def test_f4_second_chase_escalates(self):
+        self._bad_draw()                             # 当场递 strikes=1
+        self.assertIn("还没补上", self._probe())     # strikes=2，升级
+        t = self._probe()                            # strikes=3
+        self.assertIn("第 3 次拦你弃画", t)
+        self.assertIn("不许开讲新段落", t)
+
+    def test_f5_clear_and_rotate_reset(self):
+        """擦板/换课清两账（与 dry/slow 同口径）；清后不再追递。"""
+        self._bad_draw()
+        t = LB.execute_tool("board_clear", {}, self.uid)
+        self.assertNotIn("还没补上", t)
+        self.assertEqual(self._debt(), (0, 0))
+        self._bad_draw()
+        LB.rotate_lesson(self.uid)
+        self.assertEqual(self._debt(), (0, 0))
+        self.assertNotIn("还没补上", self._probe())
+
+    def test_f6_mirror_fires_leave_trail(self):
+        """镜递话取证（本轮立法动机：递没递只能靠口播间隔反推）：
+        只要任一镜递了，xz_board.mirror 行带 fired 名单与工具名。"""
+        from unittest import mock
+        with mock.patch.object(LB.log, "log") as m:
+            self._bad_draw()
+        ev = [c.args for c in m.call_args_list
+              if len(c.args) >= 3 and c.args[0] == "xz_board"
+              and c.args[1] == "mirror"]
+        self.assertEqual(len(ev), 1)
+        p = ev[0][3]
+        self.assertEqual(p["uid"], self.uid)
+        self.assertEqual(p["tool"], "board_draw")
+        self.assertIn("draw_debt", p["fired"])
+        # 偿账后干净工具返回：无镜递则不落 mirror 行（防日志刷爆）
+        with mock.patch.object(LB.log, "log") as m2:
+            self._good_draw()
+        fired2 = [c.args for c in m2.call_args_list
+                  if len(c.args) >= 3 and c.args[1] == "mirror"]
+        self.assertEqual(fired2, [])
+
+
+class WriteGateTest(unittest.TestCase):
+    """无图写卡硬闸（2026-11-25 实弹语文课定性：三面镜递话 36 次被充耳不闻，
+    23 张文字卡只画 1 张图——光劝不住改拦手）：连写满 _NO_PLOT_WRITE_MAX 张
+    文字卡没新图、或画图欠账未偿，board_write 被拒并递保过图例；成功画图/
+    擦板/换课放行。纯内存状态机，fresh uid 隔离。"""
+
+    def setUp(self):
+        self.uid = "wgt_" + uuid.uuid4().hex[:10]
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _write(self, tag):
+        return LB.execute_tool("board_write", {"kind": "step", "content": tag},
+                               self.uid)
+
+    def _draw(self):
+        return LB.execute_tool("board_draw", {"spec": {
+            "plot_type": "numberline", "range": [0, 5],
+            "points": [{"v": 1, "label": "A"}, {"v": 3, "label": "B"}]}},
+            self.uid)
+
+    def _npw(self):
+        with LB._lock:
+            return LB._board(self.uid).get("no_plot_writes") or 0
+
+    def test_w1_consecutive_writes_gate_after_limit(self):
+        """阈值内张张放行，第 6 张起拦：返回带「写卡暂停」与保过图例，
+        被拦不落卡不记卡数。"""
+        for i in range(LB._NO_PLOT_WRITE_MAX):
+            self.assertIn("已写上黑板", self._write(f"卡{i + 1}"))
+        self.assertEqual(self._npw(), LB._NO_PLOT_WRITE_MAX)
+        t = self._write("第6张")
+        self.assertIn("写卡暂停", t)
+        self.assertIn("board_draw", t)               # 出路指向画图
+        self.assertIn('"plot_type"', t)              # 保过图例 JSON 直接可拄
+        self.assertNotIn("已写上黑板", t)
+        self.assertEqual(self._npw(), LB._NO_PLOT_WRITE_MAX)  # 拦下不记账
+        with LB._lock:                               # 真卡数也没涨（只剩 5 张）
+            n = len([x for x in LB._board(self.uid)["items"]
+                     if x["kind"] == "step"])
+        self.assertEqual(n, LB._NO_PLOT_WRITE_MAX)
+
+    def test_w2_successful_draw_unlocks(self):
+        """画成功=偿闸：被拦后补一张图，写卡立刻恢复，账从头计。"""
+        for i in range(LB._NO_PLOT_WRITE_MAX):
+            self._write(f"卡{i + 1}")
+        self.assertIn("写卡暂停", self._write("越闸卡"))
+        self.assertIn("已画上黑板", self._draw())
+        self.assertEqual(self._npw(), 0)
+        self.assertIn("已写上黑板", self._write("补画后新卡"))
+
+    def test_w3_debt_gates_immediately(self):
+        """欠账即拦：图被拒一次没补上，哪怕只字未写，board_write 也被拦——
+        弃画赖账在闸面前过不去。"""
+        t0 = LB.execute_tool("board_draw", {"spec": {"plot_type": "wiggle"}},
+                             self.uid)
+        self.assertIn("图没画上", t0)
+        t = self._write("欠账时写卡")
+        self.assertIn("写卡暂停", t)
+        self.assertIn("被拒了 1 次还没补上", t)
+        self.assertEqual(self._npw(), 0)             # 拦下不记写卡账
+
+    def test_w4_clear_and_rotate_open_gate(self):
+        """擦板/换课开闸：闸门账与欠账同清，新课开头不被旧账卡住。"""
+        for i in range(LB._NO_PLOT_WRITE_MAX):
+            self._write(f"卡{i + 1}")
+        LB.execute_tool("board_clear", {}, self.uid)
+        self.assertEqual(self._npw(), 0)
+        self.assertIn("已写上黑板", self._write("擦板后首卡"))
+        LB.rotate_lesson(self.uid)
+        self.assertEqual(self._npw(), 0)
+        self.assertIn("已写上黑板", self._write("换课后首卡"))
+
+    def test_w5_gate_leaves_trail(self):
+        """拦手必留痕：write_gate warning 行带 debt/npw，事后报障查这行定案。"""
+        from unittest import mock
+        for i in range(LB._NO_PLOT_WRITE_MAX):
+            self._write(f"卡{i + 1}")
+        with mock.patch.object(LB.log, "log") as m:
+            self._write("该拦的卡")
+        rows = [c.args for c in m.call_args_list
+                if len(c.args) >= 3 and c.args[0] == "xz_board"
+                and c.args[1] == "write_gate"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][2], "warning")
+        self.assertEqual(rows[0][3]["no_plot_writes"], LB._NO_PLOT_WRITE_MAX)
+
+    def test_w6_blocked_return_single_direction(self):
+        """评审 Major-1（矛盾话术）：拦下写卡那一轮，哪怕已攒了「干讲没上板」
+        的句级镜账，返回里也不得再叠「先 board_write 一卡」——唯一指令只能
+        是先画图；闸开后下次工具返回补递不丢。"""
+        for i in range(LB._NO_PLOT_WRITE_MAX):
+            self._write(f"卡{i + 1}")
+        LB.append_speech(self.uid, "teacher",
+                         "今天讲情感心理题要先审清题干里的关键词再定方法")  # 内容句记账
+        t = self._write("第6张")
+        self.assertIn("写卡暂停", t)
+        self.assertNotIn("先 board_write 一卡", t)      # 句级镜同屏矛盾→红
+        self.assertNotIn("干讲", t)                    # 升级文案也不得叠
+        self.assertIn("board_draw", t)                 # 只剩画图一个方向
+        self.assertIn("已画上黑板", self._draw())       # 闸开
+        t2 = self._write("闸开后新卡")
+        self.assertIn("已写上黑板", t2)                # 恢复放行（写成功即落板清账）
+
+
+class PlotTolerantAdoptionTest(unittest.TestCase):
+    """图形 DSL 宽容收编（2026-11-25 同轮：实弹课 diagram 两次被笼统拒收，
+    报错不含真因，老师不知道怎么改干脆弃画）：裸字符串节点、数组/字符串
+    连线、source/target 别名、文字时间轴 t 都收编不拒；真拒时报错带真因
+    与对象写法示例。"""
+
+    def _ok(self, spec):
+        ok, res = BP.validate_plot(spec)
+        self.assertTrue(ok, f"应收编却拒了：{res}")
+        return res
+
+    def test_a1_bare_nodes_and_text_named_edges(self):
+        """裸字符串节点 + 用节点文字名当端点的数组连线：照收，id 自动补。"""
+        res = self._ok({"plot_type": "diagram", "shape": "flow",
+                        "nodes": ["审清题目", "找准角度", "组织语言"],
+                        "edges": [["审清题目", "找准角度"],
+                                  {"from": "找准角度", "to": "组织语言"}]})
+        self.assertEqual([n["text"] for n in res["nodes"]],
+                         ["审清题目", "找准角度", "组织语言"])
+        self.assertEqual(len(res["edges"]), 2)
+
+    def test_a2_arrow_string_edges_and_aliases(self):
+        """"a-->b" 字符串连线、source/target 别名、数字序号端点：都归一。"""
+        res = self._ok({"plot_type": "diagram", "nodes": [
+            {"id": "a", "label": "审题"},          # label 别名归一进 text
+            {"id": "b", "name": "作答"}],
+            "edges": ["a-->b", {"source": "b", "target": "a"}]})
+        self.assertEqual(res["nodes"][0]["text"], "审题")
+        self.assertEqual([(e["from"], e["to"]) for e in res["edges"]],
+                         [("a", "b"), ("b", "a")])
+        res2 = self._ok({"plot_type": "diagram",
+                         "nodes": [{"text": "甲"}, {"text": "乙"}],
+                         "edges": [[1, 2]]})          # 1 基序号端点
+        self.assertEqual(len(res2["edges"]), 1)
+
+    def test_a3_timeline_text_t_adopted(self):
+        """时间轴把 t 写成文字（「第一步」）：不拒，按序号排位，文字挪 label。"""
+        res = self._ok({"plot_type": "timeline", "events": [
+            {"t": "第一步", "label": "审题"},
+            {"t": "第二步", "label": "找角度"},
+            {"time": "第三步", "label": "作答"}]})     # time 别名同收
+        self.assertEqual([e["t"] for e in res["events"]], [1.0, 2.0, 3.0])
+        # 评审 Minor-2：文字 t 与 label 都在时合并不丢弃
+        self.assertEqual(res["events"][0]["label"], "第一步·审题")
+
+    def test_a5_dup_node_text_no_silent_bind(self):
+        """评审 Minor-3：两个节点文字相同时，按文字名连线不兜底静默接第
+        一个，而是拒收报端点非法，把歧义交回老师显式用 id。"""
+        ok, why = BP.validate_plot({"plot_type": "diagram", "nodes": [
+            {"id": "a", "text": "重复"}, {"id": "b", "text": "重复"},
+            {"id": "c", "text": "另一"}],
+            "edges": [{"from": "重复", "to": "另一"}]})
+        self.assertFalse(ok)
+        self.assertIn("端点", why)
+        # 无同名歧义时文字名兜底照常可用（a1 同口径的最小子集）
+        res = self._ok({"plot_type": "diagram", "nodes": [
+            {"id": "a", "text": "甲"}, {"id": "b", "text": "乙"}],
+            "edges": [{"from": "甲", "to": "乙"}]})
+        self.assertEqual(res["edges"][0]["from"], "a")
+
+    def test_a4_reject_carries_real_reason(self):
+        """真拒收不再笼统：报错带异常类型名与对象写法示例，老师知道怎么改。"""
+        ok, why = BP.validate_plot({"plot_type": "diagram",
+                                    "nodes": ["只有一个节点"], "edges": []})
+        self.assertFalse(ok)                          # 节点不足仍是中文指导
+        self.assertIn("至少", why)
+        ok2, why2 = BP.validate_plot({"plot_type": "diagram",
+                                      "nodes": [{"id": "a", "text": "甲"},
+                                                {"id": "b", "text": "乙"}],
+                                      "edges": [["a"]]})   # 单端点连线
+        self.assertFalse(ok2)
+        self.assertIn("至少两个端点", why2)
+
+
+class ContentPlotSuggestionTest(unittest.TestCase):
+    """写卡内容驱动选图提议（2026-11-19 用户诉求：「图别只有线图，板书跟着
+    语言走」）：文字卡命中关键词在写卡/改写返回递一行选图建议；同类型一课
+    只递一次防刷屏；矩阵类内容递 formula pmatrix；擦板/换课清去重账。"""
+
+    def setUp(self):
+        self.uid = "psug_" + uuid.uuid4().hex[:10]
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _write(self, content, kind="step"):
+        return LB.execute_tool("board_write", {"kind": kind, "content": content},
+                               self.uid)
+
+    def test_s1_unit_vector_suggests_unitcircle_once(self):
+        t = self._write("这是一个单位向量它的长度始终等于一")
+        self.assertIn("spec.plot_type=unitcircle", t)
+        t2 = self._write("再来一个单位向量看看它的长度变化")
+        # 去重看建议专属句（「选图速查」表里也含 unitcircle 字样，不作数）
+        self.assertNotIn("spec.plot_type=unitcircle", t2)
+
+    def test_s2_relation_suggests_diagram(self):
+        t = self._write("注意这些概念之间的层次结构怎么排列")
+        self.assertIn("spec.plot_type=diagram", t)
+
+    def test_s3_matrix_suggests_pmatrix_not_for_formula(self):
+        t = self._write("矩阵A乘矩阵B的结果要逐元素去计算")
+        self.assertIn("涉及矩阵", t)
+        t2 = self._write("A的伴随矩阵公式", kind="formula")
+        self.assertNotIn("涉及矩阵", t2)      # 已经是 formula 卡不再递
+
+    def test_s4_clear_board_resets_dedup(self):
+        self._write("注意这些概念之间的层次结构怎么排列")   # 递过 diagram
+        LB.execute_tool("board_clear", {}, self.uid)
+        t = self._write("注意这些概念之间的层次结构怎么排列")
+        self.assertIn("spec.plot_type=diagram", t)   # 擦板重开可再递
+
+    def test_s5_lesson_rotate_resets_dedup(self):
+        self._write("注意这些概念之间的层次结构怎么排列")
+        with LB._lock:
+            LB._rotate_lesson_locked(LB._board(self.uid))
+        t = self._write("注意这些概念之间的层次结构怎么排列")
+        self.assertIn("spec.plot_type=diagram", t)
+
+    def test_s6_replace_return_also_suggests(self):
+        self._write("第一张卡的内容先普普通通写这里")
+        with LB._lock:
+            cid = LB._board(self.uid)["items"][-1]["id"]
+        t = LB.execute_tool("board_replace",
+                            {"item_id": cid, "content": "改成单位向量再讲讲它的含义"},
+                            self.uid)
+        self.assertIn("spec.plot_type=unitcircle", t)
 
 
 class TnDropMirrorTest(unittest.TestCase):
@@ -4469,6 +5884,8 @@ class TnDropMirrorTest(unittest.TestCase):
         t = self._probe()
         self.assertIn("凭空消失", t)
         self.assertIn("所有形如 的向量", t)  # 残句样本同屏
+        self.assertIn("先补板", t)          # 2026-11-19 强化：语音丢了板书兜底
+        self.assertIn("再完整重说", t)
         self.assertNotIn("凭空消失", self._probe())  # 第二次不重复递
 
     def test_u3_latin_spacing_not_counted(self):
@@ -4499,11 +5916,71 @@ class TnDropMirrorTest(unittest.TestCase):
         LB.append_speech(self.uid, "teacher", "等于 的那个式子")
         self.assertIn("凭空消失", self._probe())
 
+    def test_u7_escalates_on_repeat(self):
+        """加固轮：递后不改又犯（无板书兜底），第二次起提醒次数摆脸上。"""
+        LB.append_speech(self.uid, "teacher", "形如 的向量是一类")
+        self.assertNotIn("次提醒", self._probe())      # 首递不报数
+        LB.append_speech(self.uid, "teacher", "等于 的那个式子")
+        t = self._probe()
+        self.assertIn("凭空消失", t)
+        self.assertIn("第 2 次提醒", t)                  # 重犯从严：次数入文案
+        self.assertIn("先停下推进新内容", t)
+
+    def test_u8_board_write_resets_strikes(self):
+        """加固轮：补了板书=真改了，从严账归零；下次再犯回到首递口径。"""
+        LB.append_speech(self.uid, "teacher", "形如 的向量是一类")
+        self.assertIn("凭空消失", self._probe())
+        LB.execute_tool("board_write", {"kind": "formula",
+                                       "content": "形如 (x,y,0) 的向量"}, self.uid)
+        LB.append_speech(self.uid, "teacher", "再看 这个向量")
+        t = self._probe()
+        self.assertIn("凭空消失", t)
+        self.assertNotIn("次提醒", t)  # 兜底后重置，不拿旧账唠叨
+
+    def test_u9_detect_and_deliver_logged(self):
+        """加固轮：检与递都落取证日志（报丢字时可分清没提醒/提醒了不改）。"""
+        import unittest.mock as um
+        with um.patch.object(LB, "log") as lg:
+            LB.append_speech(self.uid, "teacher", "形如 的向量是一类")
+            self._probe()
+        acts = [c[0][1] for c in lg.log.call_args_list]
+        self.assertIn("tn_detect", acts)
+        self.assertIn("tn_deliver", acts)
+
+    def test_u10_replace_card_resets_strikes(self):
+        """加固轮补测（评审 Minor）：改写卡补落也是兜底，从严账同归零。"""
+        LB.append_speech(self.uid, "teacher", "形如 的向量是一类")
+        self.assertIn("凭空消失", self._probe())          # 首递 strikes=1
+        LB.append_speech(self.uid, "teacher", "等于 的那个式子")
+        self.assertIn("第 2 次提醒", self._probe())        # 追递坐实从严账在涨
+        LB.execute_tool("board_write", {"kind": "formula",
+                                       "content": "形如 (x,y,0) 的向量"}, self.uid)
+        with LB._lock:
+            cid = LB._board(self.uid)["items"][-1]["id"]
+        LB.execute_tool("board_replace",
+                        {"item_id": cid, "content": "改写补落也算真改了"}, self.uid)
+        LB.append_speech(self.uid, "teacher", "再看 这个向量")
+        t = self._probe()
+        self.assertIn("凭空消失", t)
+        self.assertNotIn("次提醒", t)  # 改写兜底后回到首递口径
+
+    def test_u11_rotate_lesson_resets_strikes(self):
+        """加固轮补测（评审 Minor）：换课旧账不带给新课，从严账归零。"""
+        LB.append_speech(self.uid, "teacher", "形如 的向量是一类")
+        self.assertIn("凭空消失", self._probe())          # 首递 strikes=1
+        LB.append_speech(self.uid, "teacher", "等于 的那个式子")
+        self.assertIn("第 2 次提醒", self._probe())        # 追递坐实在涨
+        LB.rotate_lesson(self.uid)
+        LB.append_speech(self.uid, "teacher", "再看 这个向量")
+        t = self._probe()
+        self.assertIn("凭空消失", t)
+        self.assertNotIn("次提醒", t)  # 新课从头递，不拿旧课账唠叨
+
 
 class PlotLagMirrorTest(unittest.TestCase):
-    """图打头阵镜（2026-11-18 三轮用户裁定：「每推进一个段落都要有一张图打头阵」）：
-    一张图之后又写 ≥2 张文字卡未新画图，下次工具返回拦嘴递选图速查表并消费清零。
-    与吞字镜/说了没写镜同口径纯内存状态机；探针同 TalkUnboardedMirrorTest。"""
+    """图打头阵镜（2026-11-18 三轮用户裁定：「每推进一个段落都要有一张图打头阵」；
+    2026-11-19 收紧阈值 ≥1：每张新文字卡前都该先有新图，把「只画线图不勤快」钉死）。
+    消费式递法（同一批只递一次），新图上板/擦板/换课清零；纯内存状态机。"""
 
     def setUp(self):
         self.uid = "plmir_" + uuid.uuid4().hex[:10]
@@ -4522,67 +5999,1428 @@ class PlotLagMirrorTest(unittest.TestCase):
     def _write(self, tag):
         return LB.execute_tool("board_write", {"kind": "step", "content": tag}, self.uid)
 
-    def test_p1_one_card_after_plot_no_mirror(self):
-        """正常节奏（图后一张文字卡）不拦嘴：阈值是 ≥2 才触发。
-        镜在写卡动作自身返回里递（发生即递），断言跟着 _write 而非探针。"""
+    def test_p1_one_card_after_plot_triggers(self):
+        """阈值收紧后（2026-11-19）：图后第一张文字卡就拦嘴递选图速查表；
+        镜在写卡动作自身返回里递（发生即递），递过即消费不二次唠叨。"""
         self._draw()
-        self.assertNotIn("打头阵", self._write("卡一"))
-
-    def test_p2_two_cards_trigger_with_menu(self):
-        """图后两张文字卡：第二张写卡返回即拦嘴，带张数与选图速查表
-        （绘图方式全景必须递到）；递过即消费，后续探针不再重复。"""
-        self._draw()
-        self._write("卡一")
-        t = self._write("卡二")
-        self.assertIn("2 张文字卡", t)
+        t = self._write("卡一")
+        self.assertIn("打头阵", t)
+        self.assertIn("1 张文字卡", t)
         self.assertIn("选图速查", t)
         self.assertIn("mermaid", t)
-        self.assertNotIn("打头阵", self._probe())   # 已消费，不二次唠叨
-
-    def test_p3_consumed_then_reaccumulate(self):
-        """消费即清：同一批不反复唠叨；再攒够 2 张才重递。"""
-        self._draw()
-        self._write("卡一")
-        self.assertIn("打头阵", self._write("卡二"))
         self.assertNotIn("打头阵", self._probe())   # 已消费，不重复递
-        self.assertNotIn("打头阵", self._write("卡三"))   # 只攒 1 张不递
-        self.assertIn("打头阵", self._write("卡四"))      # 再攒 2 张重递
 
-    def test_p4_new_plot_clears(self):
-        """画了新图就清账：图后 1 张卡再画图 → 写卡不拦。"""
+    def test_p2_refires_each_new_card(self):
+        """消费即清、再攒 1 张即重递：没有新图就一直碰壁（强制力度）。"""
+        self._draw()
+        self.assertIn("打头阵", self._write("卡一"))
+        self.assertIn("打头阵", self._write("卡二"))
+        self.assertNotIn("打头阵", self._probe())
+
+    def test_p3_new_plot_restart(self):
+        """画了新图从头计：图后写卡递的是「1 张文字卡」（旧账不翻）。"""
         self._draw()
         self._write("卡一")
         self._draw()
-        self.assertNotIn("打头阵", self._write("卡二"))
+        self.assertIn("1 张文字卡", self._write("卡二"))
 
-    def test_p5_clear_board_resets(self):
-        """擦板重开：打头阵旧账清零。"""
-        self._write("卡一")
-        self._write("卡二")
-        LB.execute_tool("board_clear", {}, self.uid)
-        self.assertNotIn("打头阵", self._write("卡三"))
-
-    def test_p6_lesson_rotate_resets(self):
-        """换课从头计：新课开头不翻旧课的账。"""
-        self._write("卡一")
-        self._write("卡二")
+    def test_p4_clear_board_resets(self):
+        """擦板重开：打头阵旧账清零（看计数态，不看文案）。阈 1 下写卡
+        返回时镜已自消费归零，手工注入非零才能钉到 clear_board 本身。"""
         with LB._lock:
-            LB._rotate_lesson_locked(LB._board(self.uid))
-        self.assertNotIn("打头阵", self._write("卡三"))
-
-    def test_p7_accum_cap_bounded(self):
-        """累加封顶 20：长局文字卡狂写计数有界；每递一次消费清零，
-        下批攒够 2 张再递（封顶不致镜失能）。"""
-        hits = 0
-        for i in range(25):
-            if "打头阵" in self._write(f"卡{i + 1}"):
-                hits += 1
+            LB._board(self.uid)["cards_since_plot"] = 5
+        LB.execute_tool("board_clear", {}, self.uid)
         with LB._lock:
             n = LB._board(self.uid).get("cards_since_plot")
+        self.assertEqual(n, 0)
+
+    def test_p5_lesson_rotate_resets(self):
+        """换课从头计：新课开头不翻旧课的账（同样注入非零钉归零路径）。"""
+        with LB._lock:
+            b = LB._board(self.uid)
+            b["cards_since_plot"] = 5
+            b["hinted_types"] = ["unitcircle"]
+            LB._rotate_lesson_locked(b)
+            n = b.get("cards_since_plot")
+            h = b.get("hinted_types")
+        self.assertEqual(n, 0)
+        self.assertEqual(h, [])
+
+    def test_p6_long_run_bounded(self):
+        """长局无图狂写 25 张（2026-11-25 硬闸后口径）：前 5 张放行且每张
+        递一次打头阵，第 6 张起硬闸接管「写卡暂停」——光劝改拦手，
+        弃画连写不再可能。"""
+        hits = gated = 0
+        for i in range(25):
+            t = self._write(f"卡{i + 1}")
+            if "打头阵" in t:
+                hits += 1
+            if "写卡暂停" in t:
+                gated += 1
+        with LB._lock:
+            n = LB._board(self.uid).get("cards_since_plot")
+        self.assertEqual(hits, LB._NO_PLOT_WRITE_MAX)   # 放行额度内张张递话
+        self.assertEqual(gated, 25 - LB._NO_PLOT_WRITE_MAX)  # 超额全被拦
         self.assertLessEqual(n, 20)
-        self.assertGreaterEqual(hits, 2)   # 长局里镜反复生效过
-        self.assertIn("打头阵", self._write("新卡一"))
-        self.assertNotIn("打头阵", self._write("新卡二"))  # 刚递过，1 张不递
+
+
+class LazyStageG1Test(unittest.TestCase):
+    """G1a 懒开工 → G2 统一资产链（2026-11-19 改造）：free/lesson 课老师首句
+    过闸即后台走 lesson_assets 规划+全量生成（旧 auto_open_stage 单图链退役）；
+    <40 字素材闸不烧积分；anim_attempted 防抖一次一课，换课归零；
+    error/kp/text 指派不由懒链补。asset_key 口径（A 裁定 2026-11-20 按内容认课）：
+    命中已有知识点→转指派链 kp:<id>；未命中→内容指纹 free:<md5[:6]>（同素材
+    再进即复用）；旧「裸课键每堂随机发」退役。指派课="kind:id" 前缀键
+    （_archive 拆前缀归各自旧轨）。假 LLM Event 门控不碰真云；独立测试用户隔离。"""
+
+    SENT40 = ("今天我们来讲矩阵变换里翻转这个概念，先把定义立起来，"
+              "再看坐标怎么交换位置，最后拿例子完整敲一遍")  # ≥ 40 字
+
+    CANVAS = ('<!DOCTYPE html><html><head></head><body><p>stage</p>'
+              '<script>window.addEventListener("message",function(){});'
+              '</script></body></html>')
+
+    PLAN1 = json.dumps({"principles": [{"title": "懒开工原理图",
+                                        "intent": "翻转矩阵变换"}], "labs": []})
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = APP.test_client()
+        cls.suffix = uuid.uuid4().hex[:8]
+        cls.client.post("/api/auth/register",
+                        json={"username": "xzg1_" + cls.suffix, "password": "test123456"})
+        r = cls.client.post("/api/auth/login",
+                            json={"username": "xzg1_" + cls.suffix, "password": "test123456"})
+        tok = r.get_json()["data"]["token"]
+        seg = tok.split(".")[1]
+        cls.uid = str(json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4)))["uid"])
+        cls.db = DatabaseManager(str(config.DB_PATH))
+        cls.conn = cls.db.get_connection()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._wipe_pc_cls()
+        cls.conn.execute("DELETE FROM lesson_assets WHERE user_id = ?", (cls.uid,))
+        cls.conn.commit()
+        cls.conn.execute("DELETE FROM users WHERE user_id = ?", (cls.uid,))
+        cls.conn.commit()
+        cls.conn.close()
+        with LB._lock:
+            LB._boards.pop(cls.uid, None)
+
+    @classmethod
+    def _wipe_pc_cls(cls):
+        cls.conn.execute(
+            "DELETE FROM micro_scenes WHERE course_id IN (SELECT id FROM micro_courses "
+            "WHERE user_id = ? AND source_type = 'principle')", (cls.uid,))
+        cls.conn.execute(
+            "DELETE FROM micro_courses WHERE user_id = ? AND source_type = 'principle'",
+            (cls.uid,))
+        cls.conn.commit()
+
+    def setUp(self):
+        with LB._lock:
+            LB._boards.pop(self.uid, None)
+        self.conn.execute("DELETE FROM lesson_assets WHERE user_id = ?", (self.uid,))
+        self.conn.execute("DELETE FROM knowledge_points WHERE user_id = ?", (self.uid,))
+        self.conn.commit()
+        for _ in range(40):   # 迟到的幽灵归档静默后再清（同融合轮口径）
+            self._wipe_pc_cls()
+            if not self.conn.execute(
+                    "SELECT 1 FROM micro_scenes WHERE course_id IN (SELECT id FROM "
+                    "micro_courses WHERE user_id = ? AND source_type = 'principle') LIMIT 1",
+                    (self.uid,)).fetchone():
+                break
+            time.sleep(0.05)
+        self.release = threading.Event()
+        self._orig = (LP.call_llm_for_user, cr.precheck, cr.get_user_llm_config,
+                      LA.plan_and_open, LA._RETRY_WAIT)
+        cr.precheck = lambda uid: {"allowed": True, "balance": 999}
+        cr.get_user_llm_config = lambda uid: None
+        LA._RETRY_WAIT = 0.05   # 重试等待压缩（生产 4s 是 429 窗口）
+
+    def tearDown(self):
+        self.release.set()
+        # 先收干后台资产链再还原补丁（防在飞链拿到真云函数）；不限键：懒链键由内部补发
+        for _ in range(200):
+            with self.db.get_connection() as conn:
+                row = conn.execute(
+                    "SELECT 1 FROM lesson_assets WHERE user_id = ? "
+                    "AND state NOT IN ('ready','error') LIMIT 1",
+                    (str(self.uid),)).fetchone()
+            if not row:
+                break
+            time.sleep(0.05)
+        (LP.call_llm_for_user, cr.precheck, cr.get_user_llm_config,
+         LA.plan_and_open, LA._RETRY_WAIT) = self._orig
+        LB._boards.pop(self.uid, None)
+        self.conn.execute("DELETE FROM lesson_assets WHERE user_id = ?", (self.uid,))
+        self.conn.execute("DELETE FROM knowledge_points WHERE user_id = ?", (self.uid,))
+        self.conn.commit()
+
+    def _fake_full_chain(self):
+        """真链假 LLM：规划场景回 1 原理图，生成场景回舞台 JSON（卡 release 门）。"""
+        def _f(uid, prompt, **kw):
+            scene = kw.get("scene") or ""
+            if scene == "课级视觉规划":
+                return self.PLAN1
+            self.release.wait(15)
+            if scene == "黑板板书剧本":   # ops 轨（Sitor 借鉴轮 Phase 1 默认轨）
+                return json.dumps(_ops_payload("懒开工原理图"), ensure_ascii=False)
+            return json.dumps({
+                "title": "懒开工原理图", "canvas_html": self.CANVAS,
+                "steps": [{"caption": "字幕" + str(i),
+                           "narration": f"这是第{i}步的口播稿文字，需要足够长一点。"}
+                          for i in range(5)]}, ensure_ascii=False)
+        LP.call_llm_for_user = _f
+
+    def _counter(self):
+        """spy LA.plan_and_open：记懒链派发的 (asset_key, material, label)，不真起后台链。"""
+        calls = []
+
+        def _f(uid, asset_key, material, subject="通用", label=""):
+            calls.append({"key": asset_key, "material": material, "label": label})
+            return {"started": True}
+        LA.plan_and_open = _f
+        return calls
+
+    def _anim(self):
+        with LB._lock:
+            a = LB._board(self.uid).get("anim")
+            return dict(a) if a else None
+
+    def _attempted(self):
+        with LB._lock:
+            return bool(LB._board(self.uid).get("anim_attempted"))
+
+    def _lk(self):
+        return LB.get_state(self.uid, -1).get("lesson_key")
+
+    def _assetkey(self):
+        with LB._lock:
+            return LB._board(self.uid).get("asset_key")
+
+    def _rows(self, key=None):
+        return LA.rows(self.uid, key or self._lk() or "")
+
+    def _wait(self, pred, what, tries=100):
+        for _ in range(tries):
+            if pred():
+                return
+            time.sleep(0.05)
+        self.fail(what)
+
+    # ---------------- 闸：不足 40 字不派不落标记
+    def test_short_gate_no_dispatch(self):
+        calls = self._counter()
+        LB.append_speech(self.uid, "teacher", "我们上课")
+        LB.append_speech(self.uid, "teacher", "翻开课本第三章")
+        time.sleep(0.3)
+        self.assertEqual(calls, [])
+        self.assertFalse(self._attempted())   # 没过闸不落标记：下句再判
+
+    # ---------------- 过闸：真链逐张生成，首图自动投屏且归 stage 专属轨
+    def test_long_gate_dispatch_and_stage_track_archived(self):
+        self._fake_full_chain()
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        lk = self._lk()                       # 懒链补发的课键（字幕窗口用，与资产键解耦）
+        self.assertTrue(lk)
+        fkey = LB._free_asset_key(self.SENT40)   # 无知识点命中 → 内容指纹键（A 裁定）
+        self._wait(lambda: self._rows(fkey), "未落资产行")
+        rs = self._rows(fkey)
+        self.assertEqual([x["asset_key"] for x in rs], [fkey])
+        self.assertTrue(fkey.startswith("free:"))
+        self.assertEqual(rs[0]["kind"], "principle")
+        self.assertTrue(self._attempted())
+        self.release.set()
+        self._wait(lambda: (self._anim() or {}).get("state") == "ready", "首图未自动投屏")
+        a = self._anim()
+        self.assertEqual(a["style"], "principle")
+        self.assertEqual(a["src"], {"asset": rs[0]["id"], "key": fkey})
+        self.assertEqual(self._assetkey(), fkey)   # 懒链键与黑板本课资产键对齐
+        from services import principle_cache as PC
+        ref = fkey.split(":")[1]
+        self._wait(lambda: PC.latest(self.uid, "stage", ref), "未归档镜像进 stage 轨")
+        # 跨期隔离（复审 C2）：不碰 B2 的 lesson 旧轨，也不落指派旧轨
+        self.assertIsNone(PC.latest(self.uid, "lesson", ref))
+        self.assertIsNone(PC.latest(self.uid, "text", ref))
+
+    # ---------------- 防抖：一课只尝试一次，后续长句不重派
+    def test_attempted_debounce_single_shot(self):
+        calls = self._counter()
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        self._wait(lambda: len(calls) == 1, "首句未派工")
+        LB.append_speech(self.uid, "teacher", self.SENT40 + "，再补充一段更长的内容把句子撑过闸面")
+        time.sleep(0.3)
+        self.assertEqual(len(calls), 1)       # anim_attempted 拦下第二轮
+
+    # ---------------- 指派分界：error/kp/text 不由懒链补，lesson 由懒链开
+    def test_assign_kind_boundary(self):
+        calls = self._counter()
+        LB.set_assign(self.uid, "error", 99, "一道错题")
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        time.sleep(0.3)
+        self.assertEqual(calls, [])           # 指派链成败不由懒链补（重试语义在指派自己）
+        with LB._lock:
+            LB._board(self.uid)["assign"] = None   # 换课语境：清指派重验 lesson 分支
+        LB.set_assign(self.uid, "lesson", 5, "一整堂课")
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        self._wait(lambda: len(calls) == 1, "lesson 指派未由懒链开工")
+        # 兑底懒开用内容指纹键（A 裁定：不再跟随机课键，同素材再进可复用）
+        # （本例只 set_assign 未起 asset 链，模拟 open_for_assign 未起工时的兑底懒开）
+        self.assertEqual(calls[0]["key"], LB._free_asset_key(self.SENT40))
+
+    # ---------------- 评审 M-1 回归：lesson 指派起工挂 asset_key 后懒链不重开
+    def test_assign_opened_lesson_not_double_opened(self):
+        """open_for_assign 成功起工（挂 lesson:<lid> 资产键但不动 anim/anim_attempted）后，
+        老师首句不得让懒链另开裸课键一套（否则两个键各规划+逐张生成=双份扣分）。"""
+        calls = self._counter()
+        LB.set_assign(self.uid, "lesson", 7, "整堂课")
+        LB.set_asset_key(self.uid, "lesson:7")     # 模拟指派路由 open_for_assign 已起工
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        time.sleep(0.3)
+        self.assertEqual(calls, [])                # asset_key 闸拦下懒链，不另起一套
+        self.assertFalse(self._attempted())        # 懒链根本没落自己的 attempted 标记
+        self.assertEqual(self._assetkey(), "lesson:7")   # 本课键仍是指派键
+
+    # ---------------- 换课归零：anim_attempted 不跨课
+    def test_rotate_lesson_resets_attempted(self):
+        calls = self._counter()
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        self._wait(lambda: len(calls) == 1, "首句未派工")
+        LB.rotate_lesson(self.uid)
+        self.assertFalse(self._attempted())
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        self._wait(lambda: len(calls) == 2, "换课后未重开一次机会")
+
+    # ---------------- 剥离集破画（方案 m5）：anim_attempted 不出服务端
+    def test_anim_pub_strips_internal_fields(self):
+        pub = LB._anim_pub({"gen": "g", "style": "s", "src": {}, "anim_attempted": True,
+                            "state": "ready", "title": "t", "steps": []})
+        self.assertNotIn("anim_attempted", pub)
+        self.assertNotIn("gen", pub)
+        self.assertNotIn("style", pub)
+        self.assertNotIn("src", pub)
+        self.assertEqual(pub["state"], "ready")
+
+    # ---------------- 资产键前缀拆键归档（G2 取代旧 pc_ref 拆键）：
+    # 裸课键→stage 专属轨；"kind:id"→各自指派旧轨，不越轨
+    def test_archive_key_prefix_mapping(self):
+        from services import principle_cache as PC
+        payload = {"title": "拆键验证", "canvas_html": self.CANVAS,
+                   "steps": [{"caption": "字幕", "narration": "口播稿文字要长一点。"}]}
+        bare = uuid.uuid4().hex[:16]
+        LA._archive(self.uid, {"kind": "principle", "asset_key": bare}, payload)
+        self.assertIsNotNone(PC.latest(self.uid, "stage", bare))   # 无冒号：整键归 stage 轨
+        LA._archive(self.uid, {"kind": "principle", "asset_key": "kp:777"}, payload)
+        self.assertIsNotNone(PC.latest(self.uid, "kp", "777"))
+        self.assertIsNone(PC.latest(self.uid, "stage", "kp:777"))  # 前缀键不另开 stage 轨
+        LA._archive(self.uid, {"kind": "lab", "asset_key": "text:778"},
+                    {"title": "实验不归档", "html": "<p>x</p>"})
+        self.assertIsNone(PC.latest(self.uid, "text", "778"))      # 实验不进镜像轨
+
+    # ---------------- A 裁定（2026-11-20）：资产键按内容定，不再跟随机课键
+    def test_lazy_key_is_content_fingerprint_not_lesson_key(self):
+        """换课竞态下旧「跟锁内课键对齐」语义退役：素材同=键同即可复用，
+        课键快照/当前值都不影响资产键（识别只看内容）。"""
+        calls = self._counter()
+        with LB._lock:
+            LB._board(self.uid)["lesson_key"] = "curkey00000001"
+        LB._lazy_stage_try(self.uid, self.SENT40, [], "snapkey0000001")
+        self._wait(lambda: len(calls) == 1, "懒链未派工")
+        self.assertEqual(calls[0]["key"], LB._free_asset_key(self.SENT40))
+
+    # ---------------- 评审1轮 M-1：补发课键必须升 rev（写板必升 rev 纪律）
+    def test_lazy_issues_key_with_rev_bump(self):
+        calls = self._counter()
+        LB._lazy_stage_try(self.uid, self.SENT40, [], None)  # 无快照无当前键 → 补发
+        self._wait(lambda: len(calls) == 1, "懒链未派工")   # 评审2轮 Nit：同上
+        st = LB.get_state(self.uid, -1)
+        self.assertTrue(st.get("lesson_key"))
+        self.assertGreater(st["rev"], 0)   # 键对前端可见，不升 rev 即隐形写板
+        # 课键照样补发（字幕窗口要用），但资产键已改内容指纹（两键解耦）
+        self.assertEqual(calls[0]["key"], LB._free_asset_key(self.SENT40))
+
+    # ---------------- 评审1轮 m-3：真链路——anim_attempted 不出服务端
+    def test_attempted_not_leaked_to_client(self):
+        calls = self._counter()
+        LB.append_speech(self.uid, "teacher", self.SENT40)
+        self._wait(lambda: len(calls) == 1, "首句未派工")
+        self.assertTrue(self._attempted())           # 内部标记已落
+        st = LB.get_state(self.uid, -1)
+        self.assertNotIn("anim_attempted", st)       # 顶层快照不透私有标记
+        self.assertNotIn("anim_attempted", st.get("anim") or {})
+
+    # ---------------- A 裁定：内容指纹键同源去重（同课同素材=同键，复用之根）
+    def test_free_key_deterministic(self):
+        self.assertEqual(LB._free_asset_key(self.SENT40),
+                         LB._free_asset_key("  " + self.SENT40 + "  "))  # 首尾空白无关
+        self.assertNotEqual(LB._free_asset_key(self.SENT40),
+                            LB._free_asset_key(self.SENT40 + "，换个说法"))  # 内容变键变
+        self.assertTrue(LB._free_asset_key(self.SENT40).startswith("free:"))
+
+    # ---------------- A 裁定：素材命中已有知识点 → 转走指派链 kp:<id>
+    def test_lazy_kp_hit_defers_to_assign_chain(self):
+        """首句含库内 point_name 子串 → 懒链不自己 plan，改调 open_for_assign
+        （知识点包素材、易错处、归档 kp 轨全由指派链一手包办）。"""
+        name = "矩阵变换里翻转"   # SENT40 含此子串
+        self.conn.execute(
+            "INSERT INTO knowledge_points (user_id, subject_name, point_name,"
+            " core_description) VALUES (?, '数学', ?, '翻转矩阵定义')",
+            (str(self.uid), name))
+        self.conn.commit()
+        kpid = int(self.conn.execute(
+            "SELECT id FROM knowledge_points WHERE user_id = ? AND point_name = ?",
+            (str(self.uid), name)).fetchone()[0])
+        opened = []
+        orig = LA.open_for_assign
+
+        def _spy(uid, kind, target_id, label="", raw_text=""):
+            opened.append((kind, str(target_id)))
+            return {"started": True}
+        LA.open_for_assign = _spy
+        try:
+            LB._lazy_stage_try(self.uid, self.SENT40, [], "fpkey0000000001")
+            self._wait(lambda: self._assetkey(), "懒链后台线程未落键")
+        finally:
+            LA.open_for_assign = orig
+        self.assertEqual(opened, [("kp", str(kpid))])
+        self.assertEqual(self._assetkey(), f"kp:{kpid}")   # started → 挂键
+
+    # ---------------- A 裁定：命中识别器取最长最具体名，无名不命中
+    def test_find_kp_by_text_prefers_longest(self):
+        self.conn.execute(
+            "INSERT INTO knowledge_points (user_id, subject_name, point_name,"
+            " core_description) VALUES (?, '数学', '矩阵变换', 'x')",
+            (str(self.uid),))
+        self.conn.execute(
+            "INSERT INTO knowledge_points (user_id, subject_name, point_name,"
+            " core_description) VALUES (?, '数学', '矩阵变换里翻转', 'y')",
+            (str(self.uid),))
+        self.conn.commit()
+        want = int(self.conn.execute(
+            "SELECT id FROM knowledge_points WHERE user_id = ? AND point_name = ?",
+            (str(self.uid), "矩阵变换里翻转")).fetchone()[0])
+        got = LA.find_kp_by_text(self.uid, self.SENT40)
+        self.assertIsNotNone(got)
+        self.assertEqual(int(got[0]), want)   # 长名（最具体）赢
+        self.assertIsNone(LA.find_kp_by_text(self.uid, "今天学成语"))
+        self.assertIsNone(LA.find_kp_by_text(self.uid, ""))
+
+    # ---------------- A 裁定评审1轮 W-1：后台线程未挂完键就换课 → 过期键不挂新课
+    def test_lazy_stale_lesson_does_not_set_key(self):
+        """双门卡住懒链后台线程（plan_and_open 已回 started 但尚未挂键）→
+        rotate_lesson 换课 → 放行：代数令牌必须丢弃旧课指纹键，否则新课被
+        过期 asset_key 拦死懒链闸、面板展示旧课产物。"""
+        entered = threading.Event()
+        proceed = threading.Event()
+
+        def _f(uid, asset_key, material, subject="通用", label=""):
+            entered.set()
+            proceed.wait(5)
+            return {"started": True}
+        orig = LA.plan_and_open
+        LA.plan_and_open = _f
+        try:
+            LB._lazy_stage_try(self.uid, self.SENT40, [], None)
+            self.assertTrue(entered.wait(5))      # 后台线程已起工在飞
+            LB.rotate_lesson(self.uid)            # 换课：发新课键
+            proceed.set()
+            time.sleep(0.3)                       # 等回写落定
+        finally:
+            LA.plan_and_open = orig
+        self.assertIsNone(self._assetkey())       # 过期键没挂上新课
+
+    # ---------------- A 裁定：复用旧产物也必须挂资产键（面板/切图靠它定位）
+    def test_reused_open_still_sets_asset_key(self):
+        """真链起工一次→清黑板（模拟进程内换课后重进同一堂课）→再开同键：
+        plan_and_open 回 reused 不重规划，但 asset_key 必须挂上，否则清单面板
+        空白、board_show_asset 找不到图（有产物看不见）。"""
+        self._fake_full_chain()
+        r1 = LA.open_for_assign(self.uid, "text", 424242, "框选文本", raw_text=self.SENT40)
+        self.assertTrue(r1.get("started"))
+        # 等后台规划落行再起第二把，否则 rows 未插齐时 r2 会 started 双开（竞态假红）
+        self._wait(lambda: self._rows("text:424242"), "首把规划行未落库")
+        LB._boards.pop(self.uid, None)          # 黑板全新：asset_key 没了
+        r2 = LA.open_for_assign(self.uid, "text", 424242, "框选文本", raw_text=self.SENT40)
+        self.assertEqual(r2.get("reused"), "exists")
+        self.assertFalse(r2.get("started"))
+        self.assertEqual(self._assetkey(), "text:424242")   # 复用也挂键
+
+
+class BoardQuickAskTest(unittest.TestCase):
+    """框选快问路由（Sitor 借鉴轮 Phase 2）：入口闸分型、文本/视觉分流、
+    视觉失败降级、计费拦截不绕闸、错误不透传内部异常。
+    LLM 两口都桩在 llm_provider_factory 模块属性上（路由惰性 from-import 每次
+    请求现取，patch 有效；同 _call_vision 先例口径）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = APP.test_client()
+        cls.user = "xqa_" + uuid.uuid4().hex[:8]
+        cls.client.post("/api/auth/register",
+                        json={"username": cls.user, "password": "test123456"})
+        r = cls.client.post("/api/auth/login",
+                            json={"username": cls.user, "password": "test123456"})
+        cls.h = {"Authorization": "Bearer " + r.get_json()["data"]["token"]}
+
+    def setUp(self):
+        import llm_provider_factory as LPF
+        import credits_service as cr
+        self._cr = cr
+        self._orig_lpf = (LPF.call_llm_for_user, LPF.call_llm_vision)
+        self.calls = []
+        self.vision_exc = None
+        self.text_exc = None
+        self.vision_ret = "视觉快答"
+        self.text_ret = "文本快答"
+
+        def _text(uid, prompt, context="", scene="", **kw):
+            self.calls.append(("text", uid, prompt, kw))
+            if self.text_exc:
+                raise self.text_exc
+            return self.text_ret
+
+        def _vision(uid, prompt, images, context="", scene=""):
+            self.calls.append(("vision", uid, prompt, list(images), scene))
+            if self.vision_exc:
+                raise self.vision_exc
+            return self.vision_ret
+
+        LPF.call_llm_for_user = _text
+        LPF.call_llm_vision = _vision
+        self.LPF = LPF
+
+    def tearDown(self):
+        self.LPF.call_llm_for_user, self.LPF.call_llm_vision = self._orig_lpf
+
+    def _post(self, body, h=None):
+        return self.client.post("/api/board/quick_ask", json=body,
+                                headers=h if h is not None else self.h)
+
+    # ---------------- 入口闸
+    def test_requires_auth(self):
+        r = self.client.post("/api/board/quick_ask", json={"q": "这步为啥"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_empty_q_rejected_no_llm(self):
+        r = self._post({"q": "   ", "texts": ["甲"]})
+        self.assertFalse(r.get_json()["success"])
+        self.assertIn("问题不能为空", r.get_json()["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_texts_capped_at_12(self):
+        r = self._post({"q": "讲讲", "texts": ["行" + str(i) for i in range(20)]})
+        self.assertTrue(r.get_json()["success"])
+        prompt = self.calls[0][2]
+        self.assertIn("行11", prompt)
+        self.assertNotIn("行12", prompt)   # 只留前 12 条（行0~行11）
+
+    def test_text_total_gate(self):
+        """直连调用方灌文本（12×500=6000 > 4000）：拦在计费外，不烧 LLM。"""
+        r = self._post({"q": "讲讲", "texts": ["标" * 500] * 12})
+        self.assertFalse(r.get_json()["success"])
+        self.assertIn("太多", r.get_json()["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_junk_images_dropped_to_text_track(self):
+        """非 dict/gif 白名单外/超长 b64 静默丢；丢完无图→纯文本轨。"""
+        r = self._post({"q": "图里是什么", "texts": ["甲"], "images": [
+            {"mime": "image/gif", "b64": "AAA"},
+            "not-a-dict",
+            {"mime": "image/png", "b64": "A" * 1_500_001},
+        ]})
+        self.assertTrue(r.get_json()["success"])
+        self.assertEqual([c[0] for c in self.calls], ["text"])
+
+    def test_images_capped_at_3(self):
+        r = self._post({"q": "图里是什么",
+                        "images": [{"mime": "image/png", "b64": "AAA"}] * 5})
+        self.assertTrue(r.get_json()["success"])
+        self.assertEqual(self.calls[0][0], "vision")
+        self.assertEqual(len(self.calls[0][3]), 3)
+
+    # ---------------- 分流与降级
+    def test_text_track_basic(self):
+        """无图走文本轨；素材压缩空白入 prompt；stage 快照入 prompt；
+        timeout/thinking 传参在位（快问要快，不升思考）。"""
+        r = self._post({"q": "中位线和底边啥关系",
+                        "texts": ["中位线  DE\n等于 BC 一半"],
+                        "stage": {"title": "中位线定理", "caption": "第 2 步"}})
+        d = r.get_json()["data"]
+        self.assertEqual(d["answer"], "文本快答")
+        self.assertFalse(d["used_vision"])
+        kind, uid, prompt, kw = self.calls[0]
+        self.assertEqual(kind, "text")
+        self.assertIsInstance(uid, str)   # 计费链 uid 必须是字符串
+        self.assertIn("中位线 DE 等于 BC 一半", prompt)      # 空白压缩
+        self.assertIn("中位线定理", prompt)                    # stage 标题
+        self.assertIn("第 2 步", prompt)                        # stage 当前步
+        self.assertIn("中位线和底边啥关系", prompt)             # 问题本体
+        self.assertEqual(kw.get("timeout"), 60)
+        self.assertEqual(kw.get("thinking"), "off")
+
+    def test_vision_track_with_images(self):
+        r = self._post({"q": "图里那个点叫啥",
+                        "texts": ["中点 D"],
+                        "images": [{"mime": "image/jpeg", "b64": "QUJD"}]})
+        d = r.get_json()["data"]
+        self.assertEqual(d["answer"], "视觉快答")
+        self.assertTrue(d["used_vision"])
+        self.assertEqual(self.calls[0][0], "vision")
+        self.assertEqual(self.calls[0][3],
+                         [{"mime": "image/jpeg", "b64": "QUJD"}])
+        self.assertEqual(len(self.calls), 1)   # 视觉成，不再走文本
+
+    def test_vision_failure_falls_back_text(self):
+        self.vision_exc = RuntimeError("VL 服务抱隐了")
+        r = self._post({"q": "图里是什么",
+                        "images": [{"mime": "image/png", "b64": "AAA"}]})
+        d = r.get_json()["data"]
+        self.assertTrue(d["answer"])
+        self.assertFalse(d["used_vision"])
+        self.assertEqual([c[0] for c in self.calls], ["vision", "text"])
+
+    def test_vision_insufficient_credits_not_downgraded(self):
+        """积分不足是业务拦截：视觉轨被拒不得降级文本轨绕闸再试（两条轨
+        都要扣分，降级重试只会把拦截变成双倍外呼）。"""
+        self.vision_exc = self._cr.InsufficientCreditsError(1)
+        r = self._post({"q": "图里是什么",
+                        "images": [{"mime": "image/png", "b64": "AAA"}]})
+        self.assertEqual(r.status_code, 402)
+        j = r.get_json()
+        self.assertTrue(j["credits_insufficient"])
+        self.assertEqual([c[0] for c in self.calls], ["vision"])   # 没降级
+
+    def test_text_insufficient_credits_402(self):
+        self.text_exc = self._cr.InsufficientCreditsError(0)
+        r = self._post({"q": "讲讲", "texts": ["甲"]})
+        self.assertEqual(r.status_code, 402)
+        j = r.get_json()
+        self.assertFalse(j["success"])
+        self.assertTrue(j["credits_insufficient"])
+        self.assertEqual(j["credit_balance"], 0)
+
+    def test_llm_exception_generic_msg(self):
+        """内部异常原文不外泄（同 bridge P3 纪律：不给模型名/URL/状态码）。"""
+        self.text_exc = RuntimeError("SiliconFlow http 500 api.xxx.internal")
+        r = self._post({"q": "讲讲", "texts": ["甲"]})
+        j = r.get_json()
+        self.assertFalse(j["success"])
+        self.assertNotIn("SiliconFlow", j["error"])
+        self.assertNotIn("500", j["error"])
+
+    def test_llm_fail_string_treated_as_error(self):
+        self.text_ret = "LLM调用失败: provider timeout"
+        r = self._post({"q": "讲讲", "texts": ["甲"]})
+        self.assertFalse(r.get_json()["success"])
+
+    def test_answer_truncated(self):
+        self.text_ret = "答" * 500
+        r = self._post({"q": "讲讲", "texts": ["甲"]})
+        self.assertEqual(len(r.get_json()["data"]["answer"]), 400)
+
+
+class BoardQuickAskWiringTest(unittest.TestCase):
+    """框选快问前端静态契约（Sitor 借鉴轮 Phase 2）：选区层/取料/浮层/挂点
+    在位；坚持结构化取料不引像素截图依赖（舞台 iframe sandbox 拍不到）。
+    只读模板源码，零服务、零 DB。"""
+    SRC = (Path(__file__).resolve().parents[1] / "templates" / "pages" /
+           "teacher_board.html").read_text(encoding="utf-8")
+
+    def test_ask_dom_present(self):
+        for marker in ('id="tb-ask-btn"', 'id="tb-ask-veil"', 'id="tb-ask-rect"',
+                       'id="tb-ask-ask-mask"', 'id="tb-ask-q"',
+                       'id="tb-ask-ans"', 'id="tb-ask-ans-close"'):
+            self.assertIn(marker, self.SRC, marker)
+
+    def test_collect_is_structured_not_screenshot(self):
+        seg = self.SRC[self.SRC.index("function askCollect"):
+                        self.SRC.index("function askSumText")]
+        self.assertIn("tb-stream-empty", seg)      # 空态占位文案不入料
+        self.assertIn("tb-board-welcome", seg)
+        self.assertIn("image\\/(?:png|jpeg)", seg)  # 只送水合原图两型
+        self.assertIn("tb-stage-cap", seg)         # 舞台取快照文字非像素
+        self.assertIn("slice(0, 12)", seg)
+        self.assertIn("slice(0, 3)", seg)
+        for banned in ("html2canvas", "toDataURL"):   # 不引截图链
+            self.assertNotIn(banned, seg)
+
+    def test_wire_and_guards(self):
+        self.assertIn("api('POST', '/api/board/quick_ask'", self.SRC)
+        self.assertIn("wireAsk();", self.SRC)      # init 里接线
+        seg = self.SRC[self.SRC.index("function wireAsk"):]
+        seg = seg[:seg.index("function askCloseDialogSilent")]
+        self.assertEqual(seg.count("if (!alive()) || !askDrag) return;")
+                       + seg.count("if (!alive() || !askDrag) return;"), 2)
+        self.assertIn("if (e.key === 'Escape')", seg)   # Esc 退选区
+        self.assertIn("ctrlKey", seg)                    # Ctrl+Enter 发送
+
+    def test_answer_auto_hide_on_rev_advance(self):
+        """讲完自动消失口径：rev 前进时收起快答浮层，不中断主线。"""
+        i = self.SRC.index("if (askAnsOpen) { show('tb-ask-ans', false)")
+        self.assertLess(i, self.SRC.index("lastRev = s.rev;", i))
+
+    def test_zh_keys_present(self):
+        for key in ("askBtn:", "askPh:", "askBusy:", "askAnsTitle:",
+                    "askNone:", "askFailPre:"):
+            self.assertIn(key, self.SRC, key)
+
+
+class BoardCheckpointWiringTest(unittest.TestCase):
+    """检查点分叉静态契约（Sitor 借鉴轮 Phase 3）：宿主题卡/分支消息/防漏
+    接线在位；tb_ops.js 消费面根本不含 answer（答案不进沙箱 iframe 的源码级
+    立法）。只读源码字面断言，零服务、零 DB。"""
+    SRC = (Path(__file__).resolve().parents[1] / "templates" / "pages" /
+           "teacher_board.html").read_text(encoding="utf-8")
+    OPS_JS = (Path(__file__).resolve().parents[1] / "static" / "js" /
+              "tb_ops.js").read_text(encoding="utf-8")
+
+    def test_host_ck_dom_and_wiring(self):
+        for marker in ('id="tb-ck"', "ckRender(a, i);", "function ckAnswer",
+                       "'/api/board/checkpoint'", "t: 'mc-branch'",
+                       "if (lastBranch) stageBranch",
+                       "lastCanvas = srcHtml;\n            // \u8bc4\u5ba1 P3-W",   # 换投屏清旧分支（评审 W 采纳）
+                       "ckClear();",
+                       "ckAnsBusy = true"):
+            self.assertIn(marker, self.SRC, marker)
+        # 答后代言播报（2026-11-26 「老师干等」轮）：判分成功后必须经合成
+        # 语音替学生报「我选了X，答对/答错了」——即时告知老师的唯一通道
+        # 是麦克风，此接线被拆则退化为「等老师动手才递话」，断言钉死
+        self.assertIn("function ckSay", self.SRC)
+        self.assertIn("speechSynthesis", self.SRC)
+        self.assertIn("ckSay('ABCD'.charAt(choice), okk)", self.SRC)
+        seg = self.SRC[self.SRC.index("function renderStage"):]
+        i_swap = seg.index("lastBranch = null;")
+        i_mount = seg.index("srcHtml !== lastCanvas")
+        self.assertLess(i_mount, i_swap)          # 清引发生在重挂判定内
+        self.assertLess(i_swap, seg.index("TBGlyphs.build"))
+
+    def test_host_zh_ck_keys(self):
+        for key in ("ckTitle:", "ckRight:", "ckWrong:", "ckBusy:", "ckFail:"):
+            self.assertIn(key, self.SRC, key)
+
+    def test_tb_ops_consumes_branch_and_never_sees_answer(self):
+        self.assertIn('m.t==="mc-branch"', self.OPS_JS)
+        self.assertIn("ckModel", self.OPS_JS)
+        self.assertIn("right_ops", self.OPS_JS)
+        self.assertIn("wrong_ops", self.OPS_JS)
+        # 防漏立法：整个渲染器源码里不得出现 answer 字样（内联只取分支 ops）
+        self.assertNotIn("answer", self.OPS_JS.lower())
+
+    def test_ops_host_ckpt_answer_stripped_wiring(self):
+        """服务层防漏接线：剥离集含 ck_ans；投屏新建判分记录；推步回文两段。"""
+        lg = (Path(__file__).resolve().parents[1] / "services" /
+              "lecture_board.py").read_text(encoding="utf-8")
+        self.assertIn('"anim_attempted", "ck_ans"', lg)
+        self.assertIn('"ck_ans": {},', lg)
+        self.assertIn("[本步检查点]", lg)
+        self.assertIn("[检查点结果]", lg)
+        self.assertIn('c.pop("answer", None)', lg)
+
+
+class BoardCheckpointOpsTest(unittest.TestCase):
+    """checkpoint 校验闸契约（Phase 3）： normalize 形状、题型分型拒绝、
+    分支闸（≤上限/禁 erase/id 全局去重/data 清洗）、提示词与闸 lockstep。"""
+
+    @staticmethod
+    def _bo():
+        from services import board_ops as BO
+        return BO
+
+    def _bad(self, mut, frag):
+        p = _ck_payload("契约试验")
+        mut(p)
+        with self.assertRaises(ValueError) as cm:
+            self._bo().validate(p)
+        self.assertIn(frag, str(cm.exception))
+
+    def test_checkpoint_normalized(self):
+        c = self._bo().validate(_ck_payload("中位线定理"))
+        ck = c["steps"][1]["checkpoint"]
+        self.assertEqual(sorted(ck.keys()),
+                         ["answer", "options", "question", "right_ops", "wrong_ops"])
+        self.assertEqual(ck["answer"], 1)          # answer 只在服务端规范化域
+        self.assertEqual(len(ck["options"]), 4)
+        for o in ck["right_ops"] + ck["wrong_ops"]:
+            self.assertEqual(sorted(o.keys()), ["data", "id", "op"])   # 无 step
+        self.assertNotIn("checkpoint", c["steps"][0])   # 未插步不多键
+        # 分支可省：只有 question/options/answer 也能过（两默认空分支）
+        p = _ck_payload("省分支")
+        del p["steps"][1]["checkpoint"]["right_ops"]
+        del p["steps"][1]["checkpoint"]["wrong_ops"]
+        c2 = self._bo().validate(p)
+        self.assertEqual(c2["steps"][1]["checkpoint"]["right_ops"], [])
+        self.assertEqual(c2["steps"][1]["checkpoint"]["wrong_ops"], [])
+
+    def test_question_gates(self):
+        self._bad(lambda p: p["steps"][1]["checkpoint"].__setitem__(
+            "question", "对吗"), "太短")
+
+    def test_options_count_gate(self):
+        self._bad(lambda p: p["steps"][1]["checkpoint"].__setitem__(
+            "options", ["平行且等于 BC 的一半"]), "options")
+
+    def test_answer_index_gate(self):
+        self._bad(lambda p: p["steps"][1]["checkpoint"].__setitem__(
+            "answer", 4), "索引")
+        self._bad(lambda p: p["steps"][1]["checkpoint"].__setitem__(
+            "answer", True), "索引")
+
+    def test_branch_size_and_kind_gates(self):
+        self._bad(lambda p: p["steps"][1]["checkpoint"].__setitem__(
+            "right_ops", [{"id": f"b{i}", "op": "text",
+                           "data": {"x": 10, "y": 10, "t": "字"}} for i in range(11)]),
+            "≤10")
+        self._bad(lambda p: p["steps"][1]["checkpoint"]["wrong_ops"].__setitem__(
+            0, {"id": "wBad", "op": "erase", "data": {"ids": ["mid"]}}), "禁 erase")
+
+    def test_branch_id_dedup_global(self):
+        # 分支撞主线 id
+        self._bad(lambda p: p["steps"][1]["checkpoint"]["right_ops"].__setitem__(
+            0, {"id": "mid", "op": "text", "data": {"x": 10, "y": 10, "t": "撞车"}}),
+            "重复")
+        # 两分支互撞（同一 seen 串联）
+        self._bad(lambda p: p["steps"][1]["checkpoint"]["wrong_ops"].__setitem__(
+            0, {"id": "ckTick", "op": "text", "data": {"x": 10, "y": 10, "t": "互撞"}}),
+            "重复")
+
+    def test_max_checkpoints(self):
+        def mut(p):
+            for i in (0, 2, 3, 4):
+                p["steps"][i]["checkpoint"] = json.loads(
+                    json.dumps(p["steps"][1]["checkpoint"], ensure_ascii=False))
+                p["steps"][i]["checkpoint"]["right_ops"] = []
+                p["steps"][i]["checkpoint"]["wrong_ops"] = []
+        self._bad(mut, "最多 3 个")
+
+    def test_branch_data_cleaned_not_rejected(self):
+        """分支 data 走同一清洗闸：越界坐标夹边，不烧重试。"""
+        BO = self._bo()
+        p = _ck_payload("清洗试验")
+        p["steps"][1]["checkpoint"]["right_ops"][0]["data"]["x"] = 5000
+        c = BO.validate(p)
+        self.assertEqual(c["steps"][1]["checkpoint"]["right_ops"][0]["data"]["x"], BO.W)
+
+    def test_ops_prompt_checkpoint_lockstep(self):
+        p = BE.build_ops_prompt(label="中位线", subject="数学", material="中位线=一半")
+        self.assertIn("checkpoint", p)
+        self.assertIn("最多 3 个", p)
+        self.assertIn("禁用 erase", p)
+        self.assertIn("只在后台判分", p)
+
+
+class CheckpointAnimPubGuardTest(unittest.TestCase):
+    """_anim_pub 防漏（Phase 3 立法级）：answer 永不出服务端；已答步以
+    done/correct 反馈；旧 canvas 轨（无 ck_ans）不受影响。"""
+
+    @staticmethod
+    def _anim():
+        from services import board_ops as BO
+        norm = BO.validate(_ck_payload("防漏"))
+        return {"state": "ready", "title": "t", "gen": "g", "style": "principle",
+                "src": {"asset": 1}, "ops": norm["ops"], "steps": norm["steps"],
+                "current": 1, "ck_ans": {"1": True}}
+
+    def test_answer_stripped_done_exposed(self):
+        pub = LB._anim_pub(self._anim())
+        ck = pub["steps"][1]["checkpoint"]
+        self.assertNotIn("answer", ck)
+        self.assertTrue(ck["done"])
+        self.assertTrue(ck["correct"])
+        self.assertIn("question", ck)     # 题面/选项照常下发（宿主题卡要画）
+        self.assertEqual(len(ck["options"]), 4)
+        self.assertNotIn("ck_ans", pub)
+        self.assertNotIn("gen", pub)
+
+    def test_unanswered_has_no_done(self):
+        # 未答验证：ck_ans 清空后无 done 键，answer 依旧剥离
+        a = self._anim()
+        a["ck_ans"] = {}
+        pub2 = LB._anim_pub(a)
+        ck2 = pub2["steps"][1]["checkpoint"]
+        self.assertNotIn("answer", ck2)
+        self.assertNotIn("done", ck2)
+
+    def test_deepcopy_isolation_and_legacy(self):
+        a = self._anim()
+        pub = LB._anim_pub(a)
+        pub["steps"][1]["checkpoint"]["options"].append("污染")
+        self.assertEqual(len(a["steps"][1]["checkpoint"]["options"]), 4)
+        # 旧 canvas 轨：无 ck_ans、steps 无 checkpoint → 不炸不多键
+        legacy = {"state": "ready", "title": "旧", "canvas_html": "<p>x</p>",
+                  "steps": [{"caption": "c", "narration": "n"}], "current": 0}
+        pub3 = LB._anim_pub(legacy)
+        self.assertNotIn("answer", json.dumps(pub3, ensure_ascii=False))
+
+
+class CheckpointAnswerFlowTest(unittest.TestCase):
+    """判分服务链（Phase 3）：LB.checkpoint_answer 分型闸 + 写板升 rev +
+    board_anim_step 老师回文（[本步检查点]/[检查点结果]）。直接造标准板，
+    不碰 DB 不碰 LLM。"""
+
+    def setUp(self):
+        from services import board_ops as BO
+        self.uid = "ckt_" + uuid.uuid4().hex[:8]
+        norm = BO.validate(_ck_payload("中位线"))
+        b = LB._board(self.uid)
+        b["anim"] = {"gen": "g1", "state": "ready", "title": "中位线",
+                     "style": "principle", "canvas_html": "", "ops": norm["ops"],
+                     "steps": norm["steps"], "current": 1, "ck_ans": {},
+                     "error": "", "note": "", "announced": True}
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _rev(self):
+        return LB._boards[self.uid]["rev"]
+
+    def test_correct_answer(self):
+        r0 = self._rev()
+        out = LB.checkpoint_answer(self.uid, 1, 1)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["correct"])
+        self.assertEqual(out["answer"], 1)
+        self.assertEqual(self._rev(), r0 + 1)         # 写板必升 rev
+        self.assertIs(LB._boards[self.uid]["anim"]["ck_ans"]["1"], True)
+
+    def test_wrong_answer(self):
+        out = LB.checkpoint_answer(self.uid, 1, 0)
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["correct"])
+        self.assertEqual(out["answer"], 1)            # 答后才告知正确索引
+
+    def test_reanswer_rejected(self):
+        LB.checkpoint_answer(self.uid, 1, 1)
+        r0 = self._rev()
+        out = LB.checkpoint_answer(self.uid, 1, 3)
+        self.assertEqual(out["reason"], "answered")
+        self.assertEqual(self._rev(), r0)             # 拒答不写板
+
+    def test_gates(self):
+        self.assertEqual(LB.checkpoint_answer(self.uid, 0, 0)["reason"], "nock")
+        self.assertEqual(LB.checkpoint_answer(self.uid, 9, 0)["reason"], "range")
+        self.assertEqual(LB.checkpoint_answer(self.uid, 1, 9)["reason"], "choice")
+        LB._boards[self.uid]["anim"]["state"] = "generating"
+        self.assertEqual(LB.checkpoint_answer(self.uid, 1, 1)["reason"], "notready")
+
+    def test_legacy_anim_without_ck_ans_key(self):
+        """旧投屏数据无 ck_ans 键：setdefault 兼容，判分照常。"""
+        del LB._boards[self.uid]["anim"]["ck_ans"]
+        out = LB.checkpoint_answer(self.uid, 1, 1)
+        self.assertTrue(out["ok"])
+
+    def test_anim_step_teacher_transcript(self):
+        """推步回文（方案原文「老师侧：board_anim_step 返回值带分支信息」）：
+        未答步告知念题不公布答案；答过后推下一步时上报对错。"""
+        t1 = LB._execute_core("board_anim_step", {"step": 1}, self.uid)
+        self.assertIn("[本步检查点]", t1)
+        self.assertIn("不公布答案", t1)
+        self.assertIn("中位线 DE 和底边 BC", t1)      # 题面进了回文（老师只念题）
+        LB.checkpoint_answer(self.uid, 1, 0)           # 学生答错
+        t2 = LB._execute_core("board_anim_step", {"step": 2}, self.uid)
+        self.assertIn("[检查点结果]", t2)
+        self.assertIn("错了", t2)
+        self.assertIn("纠错板书", t2)
+        self.assertNotIn("[本步检查点]", t2)           # 第 2 步无 checkpoint
+
+    def test_anim_step_after_correct_transcript(self):
+        LB.checkpoint_answer(self.uid, 1, 1)
+        t2 = LB._execute_core("board_anim_step", {"step": 2}, self.uid)
+        self.assertIn("[检查点结果]", t2)
+        self.assertIn("答对了", t2)
+
+    # ---- 检查点结果镜（2026-11-26 用户报障「学生点完老师不知道」）：
+    # 作答后结果必须递给老师下一次任何工具返回，而不只等推步
+
+    def test_result_fed_to_any_next_tool(self):
+        """答错后老师只写了张卡（没推步）也要知道结果：任意工具返回
+        搭便递话，含错选内容与正确选项；一次消费不重复刷屏。"""
+        LB._execute_core("board_anim_step", {"step": 1}, self.uid)
+        LB.checkpoint_answer(self.uid, 1, 0)          # 选「平行且等于 BC」错
+        t = LB.execute_tool("board_highlight", {"item_id": 999999}, self.uid)
+        self.assertIn("[检查点作答]", t)
+        self.assertIn("选「平行且等于 BC」", t)
+        self.assertIn("正确选项是「平行且等于 BC 的一半」", t)
+        self.assertIn("纠错板书", t)
+        t2 = LB.execute_tool("board_highlight", {"item_id": 999999}, self.uid)
+        self.assertNotIn("[检查点作答]", t2)          # 已消费，不再叠
+
+    def test_correct_answer_feed(self):
+        LB._execute_core("board_anim_step", {"step": 1}, self.uid)
+        LB.checkpoint_answer(self.uid, 1, 1)
+        t = LB.execute_tool("board_highlight", {"item_id": 999999}, self.uid)
+        self.assertIn("[检查点作答]", t)
+        self.assertIn("答对了", t)
+        self.assertIn("肯定一句", t)
+
+    def test_no_double_feed_on_forward_step(self):
+        """答完紧接着推步：细则只出现在推步回文（[检查点结果]）里一次，
+        同一返回不得镜再叠一遍 [检查点作答]。"""
+        LB._execute_core("board_anim_step", {"step": 1}, self.uid)
+        LB.checkpoint_answer(self.uid, 1, 0)
+        t = LB.execute_tool("board_anim_step", {"step": 2}, self.uid)
+        self.assertIn("[检查点结果]", t)
+        self.assertIn("正确选项是「平行且等于 BC 的一半」", t)
+        self.assertNotIn("[检查点作答]", t)
+
+    def test_snapshot_strips_ck_news(self):
+        """待递账是服务端私有：学生快照里不得出现 ck_news。"""
+        LB.checkpoint_answer(self.uid, 1, 0)
+        a = LB._boards[self.uid]["anim"]
+        self.assertIn("ck_news", a)                    # 内账已落
+        self.assertNotIn("ck_news", LB._anim_pub(a))   # 对外剥离
+
+
+class CheckpointHoldTest(unittest.TestCase):
+    """随堂检查硬停（2026-11-25 用户裁定：题不许一闪而过，卡住等答完）：
+    当前步 checkpoint 未答时前进步被拒且不改 current；答后放行；
+    回看旧步与同步重推不受限。直接造标准板，不碰 DB 不碰 LLM。"""
+
+    def setUp(self):
+        from services import board_ops as BO
+        self.uid = "ckh_" + uuid.uuid4().hex[:8]
+        norm = BO.validate(_ck_payload("硬停"))
+        b = LB._board(self.uid)
+        b["anim"] = {"gen": "g1", "state": "ready", "title": "硬停",
+                     "style": "principle", "canvas_html": "", "ops": norm["ops"],
+                     "steps": norm["steps"], "current": 1, "ck_ans": {},
+                     "error": "", "note": "", "announced": True}
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _cur(self):
+        return LB._boards[self.uid]["anim"]["current"]
+
+    def test_forward_blocked_while_unanswered(self):
+        t = LB._execute_core("board_anim_step", {"step": 2}, self.uid)
+        self.assertIn("随堂检查", t)
+        self.assertIn("不放开下一步", t)
+        self.assertIn("第 1 步", t)                 # 指名卡住的步
+        self.assertEqual(self._cur(), 1)            # current 不得被改动（题留屏上）
+
+    def test_pass_after_answer(self):
+        LB.checkpoint_answer(self.uid, 1, 0)         # 学生答完（对错都算答过）
+        t = LB._execute_core("board_anim_step", {"step": 2}, self.uid)
+        self.assertIn("舞台已推进到第 2 步", t)
+        self.assertEqual(self._cur(), 2)
+
+    def test_backward_and_repush_free(self):
+        t0 = LB._execute_core("board_anim_step", {"step": 0}, self.uid)
+        self.assertIn("舞台已推进到第 0 步", t0)     # 回看不受限
+        t1 = LB._execute_core("board_anim_step", {"step": 1}, self.uid)
+        self.assertIn("[本步检查点]", t1)            # 无 checkpoint 的前进步放行
+        t2 = LB._execute_core("board_anim_step", {"step": 1}, self.uid)
+        self.assertIn("舞台已推进到第 1 步", t2)     # 同步重推不拦（重看题面）
+        t3 = LB._execute_core("board_anim_step", {"step": 3}, self.uid)
+        self.assertIn("不放开下一步", t3)            # 跨步前跳同样拦（i>cur 就卡）
+        self.assertEqual(self._cur(), 1)
+
+
+class AssetSlideshowDirectiveTest(unittest.TestCase):
+    """AI 课程放映清单注入（2026-11-25 裁定：逐个 AI 课程地讲，带 PPT 上课）：
+    桩 LA.list_view 断言清单定式；lab 不进清单；无资产/查询瞬抖落空不阻断；
+    lesson 型指导语尾部串接清单。"""
+
+    def setUp(self):
+        self.uid = "asl_" + uuid.uuid4().hex[:8]
+        self.orig_sv, self.orig_pack = LA.list_view, LB.lesson_teach_pack
+
+    def tearDown(self):
+        LA.list_view, LB.lesson_teach_pack = self.orig_sv, self.orig_pack
+        LB._boards.pop(self.uid, None)
+
+    def _sv(self, items):
+        LA.list_view = lambda uid, key: items
+
+    def test_ready_slideshow_format(self):
+        self._sv([{"id": 11, "kind": "principle", "aidx": 0, "title": "三视图", "state": "ready"},
+                  {"id": 12, "kind": "principle", "aidx": 1, "title": "展开图", "state": "generating"},
+                  {"id": 13, "kind": "lab", "aidx": 0, "title": "实验", "state": "ready"}])
+        d = LB._asset_slideshow_directive(self.uid, 7)
+        self.assertIn("本课 AI 课程放映清单", d)
+        self.assertIn("id=11 三视图（ready）", d)
+        self.assertIn("id=12 展开图（generating）", d)
+        self.assertNotIn("id=13", d)                 # lab 不进放映清单（plan 假定口径）
+        self.assertIn("逐个 AI 课程地讲", d)
+        self.assertIn("board_show_asset", d)
+        self.assertIn("随堂检查", d)                  # 硬停节奏递到老师嘴边
+
+    def test_all_pending_variant(self):
+        self._sv([{"id": 21, "kind": "principle", "aidx": 0, "title": "A", "state": "planned"}])
+        d = LB._asset_slideshow_directive(self.uid, 7)
+        self.assertIn("全部还在生成中", d)
+        self.assertIn("[资产就绪]", d)
+
+    def test_no_assets_and_error_degrade(self):
+        self._sv([])
+        self.assertEqual(LB._asset_slideshow_directive(self.uid, 7), "")
+
+        def boom(uid, key):
+            raise RuntimeError("库抖")
+        LA.list_view = boom
+        self.assertEqual(LB._asset_slideshow_directive(self.uid, 7), "")
+
+    def test_lesson_directive_carries_slideshow(self):
+        LB.lesson_teach_pack = lambda uid, lid: {"title": "课文A", "text": "正文内容",
+                                                 "subject": "数学"}
+        self._sv([{"id": 31, "kind": "principle", "aidx": 0, "title": "三视图", "state": "ready"}])
+        txt = LB._assign_directive(self.uid, {"kind": "lesson", "id": 7, "label": "课文A"})
+        self.assertIn("本课 AI 课程放映清单", txt)
+        self.assertIn("id=31 三视图（ready）", txt)
+        # 无资产时不注入清单，指导语主体仍在（老课文现行为不破坏）
+        self._sv([])
+        txt2 = LB._assign_directive(self.uid, {"kind": "lesson", "id": 7, "label": "课文A"})
+        self.assertNotIn("放映清单", txt2)
+        self.assertIn("📌网页指定讲解", txt2)
+
+
+class SlideProgressTest(unittest.TestCase):
+    """放映进度条（2026-11-26 实弹：7 张全 ready，老师投了第一张推两步就
+    回到文字卡一路讲完）：清单注入入账、project_asset 记分子、
+    status_line 常挂进度、末步硬提醒换下一张、续讲重放串清单、换课归零。"""
+
+    def setUp(self):
+        self.uid = "slp_" + uuid.uuid4().hex[:8]
+        self.orig = (LA.list_view, LA.get_row, LB.lesson_teach_pack)
+        LB._boards.pop(self.uid, None)
+        self.assets = {}
+        LA.get_row = lambda uid, aid: self.assets.get(int(aid))
+
+    def tearDown(self):
+        LA.list_view, LA.get_row, LB.lesson_teach_pack = self.orig
+        LB._boards.pop(self.uid, None)
+
+    def _rows(self, *trip):       # (id, title, state)
+        LA.list_view = lambda uid, key: [
+            {"id": i, "kind": "principle", "aidx": n, "title": t, "state": s}
+            for n, (i, t, s) in enumerate(trip)]
+
+    def _add(self, aid, title, nsteps=2):
+        self.assets[aid] = {"id": aid, "asset_key": "lesson:1", "kind": "principle",
+                            "state": "ready", "title": title,
+                            "content": {"title": title, "canvas_html": "", "ops": [],
+                                        "steps": [{"caption": "c", "narration": "n"}
+                                                  for _ in range(nsteps)],
+                                        "note": ""}}
+
+    def test_ledger_and_status_progress(self):
+        self._rows((11, "三视图", "ready"), (12, "展开图", "ready"),
+                   (13, "生成中", "generating"))
+        LB._asset_slideshow_directive(self.uid, 1)
+        with LB._lock:
+            b = LB._boards[self.uid]
+            self.assertEqual([x["id"] for x in b["slide"]], [11, 12])  # 只入 ready 的
+        st = LB.status_line(self.uid)
+        self.assertIn("【AI课程放映】已投 0/2", st)
+        self.assertIn("未投：《三视图》、《展开图》", st)
+        self.assertNotIn("《生成中》", st)          # 没就绪的不催投
+        self._add(11, "三视图")
+        self.assertTrue(LB.project_asset(self.uid, 11)["ok"])
+        st2 = LB.status_line(self.uid)
+        self.assertIn("已投 1/2", st2)
+        self.assertIn("刚投屏还没开讲", st2)          # current=-1 口径
+        self.assertIn("未投：《展开图》", st2)
+        self._add(12, "展开图")
+        LB.project_asset(self.uid, 12)
+        self.assertNotIn("【AI课程放映】", LB.status_line(self.uid))  # 全投完静默
+
+    def test_empty_board_still_carries_progress(self):
+        # 实弹主场景：板上一堆文字卡但一张没投——空板/非空板都要催
+        self._rows((21, "审题暗号", "ready"))
+        LB._asset_slideshow_directive(self.uid, 1)
+        self.assertIn("【AI课程放映】已投 0/1", LB.status_line(self.uid))
+
+    def test_last_step_pushes_next_slide(self):
+        self._rows((31, "第一张", "ready"), (32, "第二张", "ready"))
+        LB._asset_slideshow_directive(self.uid, 1)
+        self._add(31, "第一张", nsteps=3)
+        LB.project_asset(self.uid, 31)
+        t0 = LB._execute_core("board_anim_step", {"step": 0}, self.uid)
+        self.assertNotIn("[本张放完]", t0)               # 非末步不催
+        t2 = LB._execute_core("board_anim_step", {"step": 2}, self.uid)
+        self.assertIn("[本张放完]", t2)                  # 末步：换图是下一个动作
+        self.assertIn("《第二张》", t2)
+
+    def test_rotate_clears_ledger(self):
+        self._rows((41, "A", "ready"))
+        LB._asset_slideshow_directive(self.uid, 1)
+        self._add(41, "A")
+        LB.project_asset(self.uid, 41)
+        with LB._lock:
+            LB._rotate_lesson_locked(LB._boards[self.uid])
+        with LB._lock:
+            b = LB._boards[self.uid]
+            self.assertIsNone(b.get("slide"))
+            self.assertEqual(b.get("shown_assets"), [])
+        self.assertNotIn("【AI课程放映】", LB.status_line(self.uid))
+
+    def test_replay_carries_slideshow(self):
+        # 学生说「继续」取回的续讲文本必须重新带上清单（一次性指令的补发渠道）
+        LB.lesson_teach_pack = lambda uid, lid: {"title": "课文A", "text": "正文",
+                                                 "subject": "数学"}
+        self._rows((51, "三视图", "ready"))
+        t = LB._lesson_txt_replay(self.uid, {"id": 9, "label": "课文A"})
+        self.assertIn("本课 AI 课程放映清单", t)
+        self.assertIn("id=51 三视图（ready）", t)
+
+    def test_ready_notice_topups_ledger(self):
+        # 开讲时还在生成的张，就绪播报那一刻补进放映账（进度条不漏账）
+        self._rows((61, "先就绪", "ready"), (62, "后就绪", "generating"))
+        LB._asset_slideshow_directive(self.uid, 1)
+        with LB._lock:
+            self.assertEqual([x["id"] for x in LB._boards[self.uid]["slide"]], [61])
+        LB.set_asset_key(self.uid, "lesson:1")
+        self._rows((61, "先就绪", "ready"), (62, "后就绪", "ready"))
+        LB._anim_notice(self.uid)
+        with LB._lock:
+            ids = [x["id"] for x in LB._boards[self.uid]["slide"]]
+        self.assertEqual(ids, [61, 62])
+        self.assertIn("已投 0/2", LB.status_line(self.uid))
+
+
+class AiCourseWiringTest(unittest.TestCase):
+    """AI 课程轮静态接线契约（2026-11-25 裁定，WiringTest 字符串断言先例）：
+    改名文案、进课徽标+警示确认、课文落库三处 hook、题卡浮层化。"""
+
+    @staticmethod
+    def _p(*parts):
+        return Path(__file__).resolve().parents[1].joinpath(*parts)
+
+    def test_learn_goals_rename_and_badge(self):
+        s = self._p("templates", "pages", "learn_goals.html").read_text(encoding="utf-8")
+        self.assertNotIn("VIS_LABEL = { principle: '原理图'", s)
+        self.assertIn("VIS_LABEL = { principle: 'AI 课程'", s)
+        self.assertIn("生成本课 AI 课程", s)
+        self.assertIn("cgTeachBadge", s)               # 进课旁徽标
+        self.assertIn("visPending", s)                 # 未就绪计数
+        self.assertIn("仍要进课吗", s)                  # 未就绪警示 confirm
+        self.assertIn("已就绪", s)
+
+    def test_routes_preactivate_wiring(self):
+        s = self._p("routes_courses.py").read_text(encoding="utf-8")
+        # def + 三处落库点调用（前测判分链/重生成/补生成）
+        self.assertEqual(s.count("_open_lesson_assets("), 4)
+        self.assertIn("if new_md:", s)                 # 前测链仅新生成分支才排产
+        self.assertIn("lesson_assets", s)              # 取料同源提醒在注释里
+
+    def test_board_html_labels_and_ck_overlay(self):
+        s = self._p("templates", "pages", "teacher_board.html").read_text(encoding="utf-8")
+        self.assertIn("assetKindP: 'AI \\u8bfe\\u7a0b'", s)   #  escaped 旧「原理图」已下线
+        self.assertNotIn("assetKindP: '\\u539f\\u7406\\u56fe'", s)
+        self.assertIn("本课暂未起工 AI 课程", s)
+        m = re.search(r"\.tb-ck \{[^}]*\}", s)
+        self.assertTrue(m and "position: absolute" in m.group(0),
+                        "题卡必须浮层化（2026-11-25：不盖讲义不挤压布局）")
+        self.assertNotIn(".tb-ck { margin-top", s)
+
+    def test_vis_open_feedback_wiring(self):
+        """「生成本课 AI 课程」点击后如实反馈（2026-11-26 实弹「点了没反应」修复）：
+        规划在飞画「规划中…」态并持续轮询；credits/无料拒因如实播报；
+        后端在飞去重闸 + opening/reused 归一透传。"""
+        s = self._p("templates", "pages", "learn_goals.html").read_text(encoding="utf-8")
+        self.assertIn("AI 课程规划中", s)                 # 起工后明确反馈态
+        self.assertIn("visOpening", s)                    # 规划中窗口标志
+        self.assertIn("reason === 'opening'", s)          # 在飞拒因也进规划中态
+        self.assertIn("积分不足，无法起工", s)            # 拒因不再伪装成成功
+        self.assertIn("规划超时未出结果", s)              # 3 分钟诚实收场
+        b = self._p("routes_board.py").read_text(encoding="utf-8")
+        self.assertIn('"opening" if reused == "opening"', b)
+        a = self._p("services", "lesson_assets.py").read_text(encoding="utf-8")
+        self.assertIn("_open_inflight", a)                # 同键双开 worker 防护闸
+        self.assertIn('"reused": "opening"', a)
+        # 孤儿续产（2026-11-26「一直生成中」修复）：轮询口搭便车接手无主行
+        self.assertIn("resume_stale", a)
+        self.assertIn("LA.resume_stale", b)
+        self.assertIn("_GEN_STALE_S", a)
+
+
+class CheckpointHttpTest(unittest.TestCase):
+    """POST /api/board/checkpoint：鉴权、判分回体、拒因文案、隔离。
+    零 LLM 零扣分（判分是纯比较）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from services import board_ops as BO
+        cls.client = APP.test_client()
+        cls.user = "xck_" + uuid.uuid4().hex[:8]
+        cls.client.post("/api/auth/register",
+                        json={"username": cls.user, "password": "test123456"})
+        r = cls.client.post("/api/auth/login",
+                            json={"username": cls.user, "password": "test123456"})
+        tok = r.get_json()["data"]["token"]
+        seg = tok.split(".")[1]
+        cls.uid = str(json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4)))["uid"])
+        cls.h = {"Authorization": "Bearer " + tok}
+        norm = BO.validate(_ck_payload("中位线"))
+        cls.norm = norm
+        cls.anim_tpl = {"gen": "g1", "state": "ready", "title": "中位线",
+                        "style": "principle", "canvas_html": "",
+                        "ops": norm["ops"], "steps": norm["steps"],
+                        "current": 1, "ck_ans": {},
+                        "error": "", "note": "", "announced": True}
+        b = LB._board(cls.uid)
+        b["anim"] = dict(cls.anim_tpl)
+
+    @classmethod
+    def tearDownClass(cls):
+        LB._boards.pop(cls.uid, None)
+        try:
+            conn = DatabaseManager(str(config.DB_PATH)).get_connection()
+            conn.execute("DELETE FROM user_credits WHERE user_id = ?", (cls.uid,))
+            conn.execute("DELETE FROM users WHERE user_id = ?", (cls.uid,))
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
+
+    def _post(self, body, h=None):
+        return self.client.post("/api/board/checkpoint", json=body,
+                                headers=h if h is not None else self.h)
+
+    def _reset(self):
+        # 全量重建 anim：前序用例会把 anim 整体置 None（notready 场景）
+        import copy
+        LB._board(self.uid)["anim"] = copy.deepcopy(self.anim_tpl)
+
+    def test_requires_auth(self):
+        self.assertEqual(self.client.post("/api/board/checkpoint", json={
+            "step": 1, "choice": 1}).status_code, 401)
+
+    def test_type_gates(self):
+        self.assertIn("step", self._post({"step": "1", "choice": 1}).get_json()["error"])
+        self.assertIn("choice", self._post({"step": 1, "choice": True}).get_json()["error"])
+
+    def test_answer_flow_over_http(self):
+        self._reset()
+        d = self._post({"step": 1, "choice": 1}).get_json()["data"]
+        self.assertTrue(d["correct"])
+        self.assertEqual(d["answer"], 1)
+        # 重复答拒（中文拒因，不暴内部 reason）
+        j = self._post({"step": 1, "choice": 0}).get_json()
+        self.assertFalse(j["success"])
+        self.assertIn("已经答过", j["error"])
+
+    def test_reject_messages(self):
+        self._reset()
+        self.assertIn("没有检查点", self._post({"step": 0, "choice": 0}).get_json()["error"])
+        self.assertIn("选项非法", self._post({"step": 1, "choice": 9}).get_json()["error"])
+        LB._board(self.uid)["anim"] = None
+        self.assertIn("没就绪", self._post({"step": 1, "choice": 1}).get_json()["error"])
+
+    def test_snapshot_never_leaks_answer(self):
+        """端到端防漏：判分前后拉 /api/board/state，快照里搜不到 answer。"""
+        self._reset()
+        for since in (-1, 0):
+            st = self.client.get(f"/api/board/state?since={since}",
+                                 headers=self.h).get_json()["data"]
+            if "anim" not in st:
+                continue
+            blob = json.dumps(st["anim"], ensure_ascii=False)
+            self.assertNotIn("answer", blob)
+            self.assertNotIn("ck_ans", blob)
+        self._post({"step": 1, "choice": 0})
+        st = self.client.get("/api/board/state?since=-1", headers=self.h).get_json()["data"]
+        ck = st["anim"]["steps"][1]["checkpoint"]
+        self.assertNotIn("answer", ck)
+        self.assertTrue(ck["done"])
+        self.assertFalse(ck["correct"])
+
+
+class BoardAnimColorLiveTest(unittest.TestCase):
+    """舞台实况笔色（2026-11-24 用户验收：口播颜色常说错，如「看这个红色箭头」
+    其实不是红）：八期方案 A「黑板实况」口径移植到 ops 轨——board_anim_step 每步
+    回发契约算出的实况色，色词冲突递预警，生成提示词带颜色纪律。
+    纯单测 + 直接造标准板，不碰 DB/LLM。"""
+
+    def setUp(self):
+        self.uid = "clv_" + uuid.uuid4().hex[:8]
+
+    def tearDown(self):
+        LB._boards.pop(self.uid, None)
+
+    def _set_anim(self, ops, steps):
+        b = LB._board(self.uid)
+        b["anim"] = {"gen": "g1", "state": "ready", "title": "T", "style": "principle",
+                     "canvas_html": "", "ops": ops, "steps": steps, "current": -1,
+                     "ck_ans": {}, "error": "", "note": "", "announced": True}
+
+    def test_hex_color_name(self):
+        from services import board_ops as BO
+        self.assertEqual(BO.hex_color_name("#ef4444"), "红")
+        self.assertEqual(BO.hex_color_name("#3b82f6"), "蓝")
+        self.assertEqual(BO.hex_color_name("#22c55e"), "绿")
+        self.assertEqual(BO.hex_color_name("#fbbf24"), "黄")
+        self.assertEqual(BO.hex_color_name("#f9a8d4"), "粉")
+        self.assertEqual(BO.hex_color_name("#fff"), "白")
+        self.assertEqual(BO.hex_color_name("#22324a"), "黑")   # 默认笔色入明度带
+        self.assertEqual(BO.hex_color_name("#888888"), "灰")
+        self.assertEqual(BO.hex_color_name("red"), "自定义")
+        self.assertEqual(BO.hex_color_name(None), "自定义")
+
+    def test_live_colors_replay_erase_and_steps(self):
+        from services import board_ops as BO
+        ops = [
+            {"id": "a1", "step": 0, "op": "line", "data": {"arrow": 2}},
+            {"id": "a2", "step": 0, "op": "line", "data": {"c": "#ef4444"}},
+            {"id": "a3", "step": 1, "op": "ellipse", "data": {}},
+            {"id": "e1", "step": 1, "op": "erase", "data": {"ids": ["a1"]}},
+            {"id": "a4", "step": 5, "op": "text", "data": {"t": "未来的字"}},
+        ]
+        live0, names0 = BO.live_colors(ops, 0)
+        self.assertIn("线段/箭头×1（黑墨水·默认笔色）", live0)
+        self.assertIn("线段/箭头×1（红色）", live0)
+        self.assertEqual(names0, {"黑", "红"})
+        live1, names1 = BO.live_colors(ops, 1)
+        self.assertIn("圆/椭圆×1", live1)          # 本步新画的圆在位
+        self.assertNotIn("文字标注", live1)          # step5 未画不报
+        self.assertIn("线段/箭头×1（", live1)        # a1 被擦、只剩 a2
+        self.assertEqual(names1, {"黑", "红"})       # a3 默认色仍在
+
+    def test_narr_color_clash(self):
+        from services import board_ops as BO
+        self.assertEqual(BO.narr_color_clash("看这根红色的箭头", {"蓝"}), ["红"])
+        self.assertEqual(BO.narr_color_clash("看这根红色的箭头", {"红"}), [])
+        self.assertEqual(BO.narr_color_clash("黑色的线不动", {"黑"}), [])
+        self.assertEqual(BO.narr_color_clash("红包来了", {"蓝"}), [])   # 非搭配不误伤
+        self.assertEqual(BO.narr_color_clash("", {"蓝"}), [])
+
+    def test_anim_step_live_and_warn(self):
+        ops = [{"id": "l1", "step": 0, "op": "line", "data": {"arrow": 2}},
+               {"id": "t1", "step": 0, "op": "text", "data": {"t": "e1"}}]
+        steps = [{"caption": "列是基向量的落点", "narration": "看这根红色的箭头，它是 e1 的落点"}]
+        self._set_anim(ops, steps)
+        t = LB._execute_core("board_anim_step", {"step": 0}, self.uid)
+        self.assertIn("舞台实况", t)
+        self.assertIn("黑墨水·默认笔色", t)
+        self.assertIn("【颜色预警】", t)          # 稿子说红、画面只有黑墨
+        self.assertIn("不要照念", t)
+
+    def test_anim_step_consistent_no_warn(self):
+        ops = [{"id": "l1", "step": 0, "op": "line", "data": {"arrow": 2, "c": "#ef4444"}}]
+        steps = [{"caption": "列是落点", "narration": "看这根红色的箭头"}]
+        self._set_anim(ops, steps)
+        t = LB._execute_core("board_anim_step", {"step": 0}, self.uid)
+        self.assertIn("舞台实况", t)
+        self.assertIn("红色", t)
+        self.assertNotIn("【颜色预警】", t)
+
+    def test_canvas_track_without_ops_silent(self):
+        """旧 canvas 轨无 ops：算不出实况，不塞实况尾注（不装懂）。"""
+        steps = [{"caption": "c", "narration": "看红色的箭头"}]
+        self._set_anim([], steps)
+        t = LB._execute_core("board_anim_step", {"step": 0}, self.uid)
+        self.assertIn("舞台已推进到第 0 步", t)
+        self.assertNotIn("舞台实况", t)
+
+    def test_prompts_carry_color_discipline(self):
+        from services import board_explainer as BE
+        p = BE.build_ops_prompt(label="中位线", material="素材素材", subject="数学")
+        self.assertIn("颜色口径硬纪律", p)
+        self.assertIn("默认深墨", p)
+        q = BE.build_stage_prompt(label="中位线", material="素材素材", subject="数学")
+        self.assertIn("真实颜色一致", q)
 
 
 if __name__ == "__main__":

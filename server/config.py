@@ -45,6 +45,16 @@ PADDLE_OCR_TOKEN = os.getenv("PADDLE_OCR_TOKEN", "")
 PADDLE_OCR_MODEL = os.getenv("PADDLE_OCR_MODEL", "PaddleOCR-VL-1.6")
 IMPORT_MAX_BYTES = 200 * 1024 * 1024       # 单文件上限 200MB（2026-10-04 大PDF分段；Flask MAX_CONTENT_LENGTH 同值）
 
+# ---------------------------------------------------------------- 资料×目标驱动学习（2026-11-17 M3，R1/R4 裁定）
+# 资料注入预算（字符数）：@资料总字数 ≤ 预算 → 全塞（路线 A）；超预算 → 清单配对（路线 C）。
+# 代码自动路由、用户无感知（R4）；默认 6 万字对齐主流 128K 级模型中文安全窗口。
+MATERIAL_INJECT_BUDGET = int(os.getenv("MATERIAL_INJECT_BUDGET", "60000"))
+# 目录懒提取（R5）单片字符数：大资料分片提取清单，防提取请求自身爆上下文
+TOC_CHUNK_CHARS = int(os.getenv("TOC_CHUNK_CHARS", "50000"))
+# 目录提取 HTTP 超时（2026-11-18 用户裁定）：GLM 拥堵时 300s 提前掐线
+# 整段重跑更慢——长文本提取单独放宽到 480s，环境变量可调回
+TOC_LLM_TIMEOUT = int(os.getenv("TOC_LLM_TIMEOUT", "480"))
+
 # ---------------------------------------------------------------- 手机拍照传图（错题录入，2026-10-13）
 # 独立小服务监听 0.0.0.0:PHOTO_PORT（占用则 9900-9999 内自适应）；主 Flask 仍仅 127.0.0.1（P006 口径不变）。
 PHOTO_PORT = int(os.getenv("PHOTO_PORT", "9991"))
@@ -106,7 +116,8 @@ RUNTIME_CONFIG_FILE = DATA_DIR / "runtime_config.json"
 def load_config() -> dict:
     """
     返回与旧 app_config.json 相同键名的配置 dict。
-    LLM 提供商固定为 DeepSeek（用户确认：单一提供商、失败直接报错、不做降级链）。
+    LLM 提供商由 llm_provider 键决定（runtime_config.json 可覆盖，2026-11-17 起系统槽位为 GLM Coding Plan）；
+    单一提供商、失败直接报错、不做降级链。
     """
     cfg = {
         "llm_provider": "DeepSeek",

@@ -1,10 +1,12 @@
-{# teacher_board v5 (phase 5 + v0.2.6 two-column bottom: left = branch board text stream, right figure rail = the picture being lectured now, PPT-style — it stays until a newer plot or an explicit pick takes the rail, and collapses to none while no plot exists; bottom strip = timeline thumbnails). Top zone stays the live caption stream. Draggable split saved to localStorage.tb_split_ratio. Plot graphics are rendered only by /static/js/tb_charts.js (ECharts + rough.js, local vendor, no CDN, no SVG fallback). When a plot is pushed out by a new one, the sentences the teacher said about it are burned into a PNG and archived as a courseware slide (micro_courses source_type='live' / micro_scenes scene_type='board'), exportable to PDF/PPTX. Hardware ESP32 lessons have no caption text on the server -> top zone degrades to the card stream with a hint. UI Chinese strings are ASCII escapes (\u in JS, &#x; in HTML) so this file stays pure-ASCII and transport-safe. #}
+{# teacher_board v5 (phase 5 + v0.2.6 two-column bottom: left = branch board text stream, right figure rail = the picture being lectured now, PPT-style — it stays until a newer plot or an explicit pick takes the rail, and collapses to none while no plot exists; bottom strip = timeline thumbnails). Top zone stays the live caption stream. Draggable split saved to localStorage tb_split_px (pixel-based since the curtain redesign). Plot graphics are rendered only by /static/js/tb_charts.js (ECharts + rough.js, local vendor, no CDN, no SVG fallback). When a plot is pushed out by a new one, the sentences the teacher said about it are burned into a PNG and archived as a courseware slide (micro_courses source_type='live' / micro_scenes scene_type='board'), exportable to PDF/PPTX. Hardware ESP32 lessons have no caption text on the server -> top zone degrades to the card stream with a hint. UI Chinese strings are ASCII escapes (\u in JS, &#x; in HTML) so this file stays pure-ASCII and transport-safe. #}
 <link rel="stylesheet" href="/static/vendor/vditor/dist/js/katex/katex.min.css">
 <script src="/static/vendor/vditor/dist/js/katex/katex.min.js"></script>
 <script src="/static/vendor/echarts/echarts.min.js"></script>
 <script src="/static/vendor/rough/rough.js"></script>
 <script src="/static/js/vendor/mermaid.min.js"></script>
 <script src="/static/js/tb_charts.js"></script>
+<script src="/static/js/tb_glyphs.js"></script>
+<script src="/static/js/tb_ops.js"></script>
 <style>
     /* chalk surface + page-private bits Tailwind cannot express (.tb- prefix) */
     .tb-board { background: #1e3d2f; box-shadow: inset 0 0 42px rgba(0,0,0,.35); }
@@ -80,7 +82,89 @@
     .tb-stepdot { width: 10px; height: 10px; border-radius: 9999px; background: #d1d5db;
                   display: inline-block; }
     .tb-stepdot-on { background: #f59e0b; }
+    /* 幕布改版（2026-11-21 用户裁定）：顶部 stage/assets 横条废除，资产入口=黑板头部图标组，
+       舞台/实验改为黑板区内覆盖幕布（卷帘降/收）。图标组自包 CSS，深色板头上配色就近取板系色。 */
+    #tb-asset-icons { display: inline-flex; align-items: center; gap: 6px; }
+    .tb-asset-ico { position: relative; width: 30px; height: 30px; display: inline-flex;
+                    align-items: center; justify-content: center; border-radius: 8px;
+                    border: 1px solid rgba(243,239,226,.22); background: rgba(255,255,255,.05);
+                    color: #f3efe2; cursor: pointer; padding: 0; }
+    .tb-asset-ico:hover { background: rgba(255,255,255,.12); }
+    .tb-asset-ico svg { width: 16px; height: 16px; }
+    .tb-asset-on { outline: 2px solid #f59e0b; outline-offset: 1px; }
+    .tb-ico-badge { position: absolute; right: -5px; bottom: -5px; min-width: 14px; height: 14px;
+                    border-radius: 9999px; font-size: 9px; line-height: 14px; text-align: center;
+                    padding: 0 2px; background: #1e3d2f; border: 1px solid rgba(243,239,226,.25); }
+    .tb-ico-ok { color: #4ade80; }
+    .tb-ico-load { color: #fbbf24; }
+    .tb-ico-err { color: #f87171; }
+    @keyframes tb-ico-breathe { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+    .tb-ico-live { animation: tb-ico-breathe 1.4s ease-in-out infinite; }
+    #tb-asset-note { font-size: 11px; color: #cde8d9; opacity: .75; max-width: 240px;
+                     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tb-asset-redo { flex: 0 0 auto; padding: 2px 8px; border-radius: 8px; font-size: 11px;
+                     border: 1px solid var(--cl-border, #e7e5e4); cursor: pointer; color: var(--cl-text, #292524); }
+    .tb-asset-redo:hover { background: var(--cl-primary-soft, #fff7ed); }
+    .tb-spin { display: inline-block; animation: tb-rot 1s linear infinite; }
+    @keyframes tb-rot { to { transform: rotate(360deg); } }
+    /* 幕布（黑板区内覆盖层）： translateY 卷帘观感；visibility 延迟切换让收幕动画期间幕布仍可见，
+       降幕瞬间即可交互（transition 延迟 0 覆盖 off 态的 .38s 延迟）。深绿底与板书区同色系。 */
+    .tb-curtain { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column;
+                  gap: 6px; padding: 10px 12px; background: #163526;
+                  border-top: 3px solid rgba(245,158,11,.55);
+                  transform: translateY(-103%); visibility: hidden; pointer-events: none;
+                  transition: transform .38s ease, visibility 0s linear .38s;
+                  box-shadow: 0 18px 32px rgba(0,0,0,.45); }
+    .tb-curtain:not(.tb-curtain-off) { transform: none; visibility: visible; pointer-events: auto;
+                  transition: transform .38s ease, visibility 0s; }
+    .tb-curtain-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+    #tb-stage-title { font-size: 13px; font-weight: 600; color: #f3efe2; min-width: 0; overflow: hidden;
+                      text-overflow: ellipsis; white-space: nowrap; }
+    #tb-curtain-up { flex: 0 0 auto; padding: 3px 10px; border-radius: 8px; font-size: 11px; cursor: pointer;
+                     border: 1px solid rgba(243,239,226,.3); background: rgba(255,255,255,.06); color: #f3efe2; }
+    #tb-curtain-up:hover { background: rgba(255,255,255,.14); }
+    #tb-stage-frame { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+    .tb-stage-cap { font-size: 12px; color: #cde8d9; min-height: 1.5em; flex: 0 0 auto; }
+    .tb-stage-err { font-size: 11px; color: #f87171; flex: 0 0 auto; }
+    .tb-stage-hint { font-size: 10px; color: #cde8d9; opacity: .6; flex: 0 0 auto; }
+    #tb-lab-box { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+    #tb-lab-box iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff;
+                         border-radius: 8px; }
+    /* 出错资产图标的小气泡（重做入口），挂在板区内右上 */
+    #tb-asset-pop { position: absolute; top: 8px; right: 8px; z-index: 40; width: 250px;
+                    border: 1px solid rgba(243,239,226,.25); border-radius: 10px;
+                    background: #1e3d2f; box-shadow: 0 10px 24px rgba(0,0,0,.5); padding: 10px 12px; }
+    .tb-asset-pop-title { font-size: 12px; color: #f3efe2; margin-bottom: 2px; }
+    .tb-asset-pop-err { font-size: 11px; color: #f87171; margin-bottom: 8px; word-break: break-all; }
+    .tb-asset-pop-row { display: flex; justify-content: flex-end; gap: 8px; }
     .tb-dot { width: 9px; height: 9px; border-radius: 9999px; display: inline-block; }
+    /* 框选快问（Sitor 借鉴轮 Phase 2）：选区层 + 命中高亮 + 答案浮层定位 */
+    #tb-ask-veil { position: fixed; inset: 0; z-index: 70; cursor: crosshair;
+                   background: rgba(15, 40, 28, 0.10); user-select: none; touch-action: none; }
+    #tb-ask-rect { position: fixed; z-index: 71; pointer-events: none; display: none;
+                   border: 1.5px dashed #38bdf8; background: rgba(56, 189, 248, 0.10); }
+    .tb-ask-hit { outline: 2px solid rgba(56, 189, 248, 0.85); outline-offset: 1px; }
+    #tb-ask-ans { position: fixed; right: 18px; bottom: 18px; z-index: 74; width: 340px;
+                  max-width: calc(100vw - 36px); }
+    /* checkpoint 题卡（Sitor 借鉴轮 Phase 3）：宿主层选项 + 结果高亮。
+       2026-11-25 用户报障修复：由幕布内在流元素改为浮层——不再挤压舞台与讲义列，
+       题卡出现/消失不影响任何容器布局（讲义高度不恢复的残骸随之根除）；
+       absolute 锚在幕布（=舞台区）右上，随黑板区走不随视口飘（仿 #tb-ask-ans 浮层先例）。 */
+    .tb-ck { position: absolute; top: 42px; right: 10px; z-index: 5; width: 330px;
+             max-height: calc(100% - 64px); overflow-y: auto;
+             border: 1px solid rgba(243,239,226,.35); border-radius: 10px;
+             padding: 10px 12px; background: var(--cl-primary-soft, #fff7ed);
+             box-shadow: 0 10px 24px rgba(0,0,0,.35); }
+    .tb-ck-head { font-size: 11px; letter-spacing: 2px; color: var(--cl-text-3, #a8a29e); }
+    .tb-ck-q { font-size: 13px; color: var(--cl-text, #292524); margin: 4px 0 8px; }
+    .tb-ck-opt { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 7px 10px;
+                 border-radius: 8px; border: 1px solid var(--cl-border, #e7e5e4);
+                 background: transparent; color: var(--cl-text, #292524); font-size: 13px; cursor: pointer; }
+    .tb-ck-opt:hover:enabled { background: var(--cl-surface, #fff); }
+    .tb-ck-opt:disabled { cursor: default; opacity: .92; }
+    .tb-ck-opt.tb-ck-right { border-color: #16a34a; background: rgba(22, 163, 74, .10); }
+    .tb-ck-opt.tb-ck-wrongsel { border-color: #dc2626; background: rgba(220, 38, 38, .08); }
+    .tb-ck-res { margin-top: 8px; font-size: 12px; min-height: 1.4em; }
 </style>
 
 <div class="h-full w-full flex flex-col min-h-0 bg-cl-bg" id="tb-root">
@@ -107,6 +191,8 @@
                     class="px-3 py-1.5 rounded-clbtn text-xs text-cl-text border border-cl-border hover:bg-cl-primary-soft cursor-pointer"></button>
             <button id="tb-prep-btn" type="button"
                     class="px-3 py-1.5 rounded-clbtn text-xs text-cl-text border border-cl-border hover:bg-cl-primary-soft cursor-pointer"></button>
+            <button id="tb-ask-btn" type="button"
+                    class="px-3 py-1.5 rounded-clbtn text-xs text-cl-text border border-cl-border hover:bg-cl-primary-soft cursor-pointer"></button>
             <button id="tb-clear-btn" type="button"
                     class="px-3 py-1.5 rounded-clbtn text-xs text-cl-text border border-cl-border hover:bg-cl-primary-soft cursor-pointer">&#x64e6;&#x9ed1;&#x677f;</button>
         </div>
@@ -115,17 +201,8 @@
     <!-- transient banner: archive status / engine missing / prep ready -->
     <div id="tb-banner" class="shrink-0 hidden px-4 py-1.5 text-xs border-b border-cl-border bg-cl-primary-soft text-cl-text-2"></div>
 
-    <!-- C-phase staged animation host (kept from phase 2/3; shown when ready) -->
-    <div id="tb-stage" class="shrink-0 hidden mx-4 mt-3 rounded-cl border border-cl-border bg-cl-surface shadow-cl p-4">
-        <div class="flex items-center justify-between mb-2">
-            <p id="tb-stage-title" class="text-sm font-semibold text-cl-text"></p>
-            <div id="tb-stage-dots" class="flex items-center gap-1.5"></div>
-        </div>
-        <div id="tb-stage-frame"></div>
-        <p id="tb-stage-err" class="text-xs mt-1 hidden text-cl-danger"></p>
-        <p id="tb-stage-cap" class="text-sm mt-2 text-cl-text-2 min-h-[1.5em]"></p>
-        <p class="text-[11px] text-cl-text-3">&#x8001;&#x5e08;&#x5ff5;&#x5230;&#x54ea;&#x6b65;&#xff0c;&#x753b;&#x9762;&#x5c31;&#x53d8;&#x5230;&#x54ea;&#x6b65;&#xff08;&#x821e;&#x53f0;&#x5728;&#x72ec;&#x7acb;&#x6c99;&#x7bb1;&#x4e2d;&#x8fd0;&#x884c;&#xff09;&#x3002;</p>
-    </div>
+    <!-- 幕布改版（2026-11-21）：原顶部 tb-stage / tb-assets 两个横条区块整体废除，
+         舞台迁入黑板区内部覆盖幕布（见 tb-curtain），资产入口迁入黑板头部图标组。 -->
 
     <!-- two zones: top = caption stream, bottom = plots (newest first) -->
     <div class="flex-1 flex flex-col min-h-0 px-4 py-3" id="tb-split">
@@ -149,14 +226,18 @@
         <section id="tb-zone-plot" class="flex-1 flex flex-col min-h-0 overflow-hidden rounded-cl tb-board">
             <div class="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-white/10">
                 <span class="text-[11px] tracking-[2px] text-[#86b8a2]">&#x677f; &#xb7; &#x4e66;</span>
-                <span class="flex items-center gap-2">
+                <span class="flex items-center gap-2 min-w-0">
                     <span id="tb-plot-count" class="text-[11px] text-[#cde8d9]"></span>
+                    <span id="tb-asset-note" class="hidden"></span>
+                    <!-- 幕布改版：课级资产图标组（原 tb-assets 清单面板废除；图标位置固定，
+                         入口不跳动由头部保证）。ready=可点降幕，badge=状态，live=正在投屏。 -->
+                    <span id="tb-asset-icons" class="shrink-0"></span>
                     <button id="tb-explain-btn" type="button"
                             class="px-2 py-1 rounded-clbtn text-[11px] text-cl-text border border-cl-border bg-cl-surface hover:bg-cl-primary-soft cursor-pointer disabled:opacity-50 disabled:cursor-wait">&#x539f;&#x7406;&#x56fe;</button>
                 </span>
             </div>
-            <!-- v0.2.6 two-column: left = board text stream, right = the picture being lectured now
-                 (PPT-style, persists until a newer plot takes the stage; collapses to none when no plot) -->
+            <!-- 幕布承载层：relative 让 tb-curtain 覆盖整个黑板体（板书+画面+时间轴） -->
+            <div id="tb-plot-body" class="flex-1 flex flex-col min-h-0 relative">
             <div class="flex-1 flex flex-row min-h-0">
                 <div id="tb-board" class="flex-1 min-w-0 overflow-y-auto px-3 py-2 flex flex-col gap-2">
                     <p id="tb-board-welcome" class="text-sm opacity-60 px-2 py-1 tb-chalk hidden"></p>
@@ -170,6 +251,27 @@
                 </aside>
             </div>
             <div id="tb-timeline" class="shrink-0 h-[92px] flex items-stretch gap-2 px-2 py-1.5 border-t border-white/10 overflow-x-auto"></div>
+            <!-- 幕布：黑板区内覆盖层（投影仪卷帘）。AI 课程舞台与实验共用一幕，互斥显示：
+                 tb-stage-frame=动画舞台（沙箱 iframe，协议不变），tb-lab-box=实验渲染。
+                 旧 id 全部保留（tb-stage-title/dots/frame/err/cap、tb-ck），JS 引用最小改动。 -->
+            <div id="tb-curtain" class="tb-curtain tb-curtain-off">
+                <div class="tb-curtain-head">
+                    <p id="tb-stage-title"></p>
+                    <span class="flex items-center gap-2 shrink-0">
+                        <div id="tb-stage-dots" class="flex items-center gap-1.5"></div>
+                        <button id="tb-curtain-up" type="button"></button>
+                    </span>
+                </div>
+                <div id="tb-stage-frame"></div>
+                <div id="tb-lab-box" class="hidden"></div>
+                <p id="tb-stage-err" class="tb-stage-err hidden"></p>
+                <p id="tb-stage-cap" class="tb-stage-cap"></p>
+                <div id="tb-ck" class="tb-ck hidden"></div>
+                <p class="tb-stage-hint">&#x8001;&#x5e08;&#x5ff5;&#x5230;&#x54ea;&#x6b65;&#xff0c;&#x753b;&#x9762;&#x5c31;&#x53d8;&#x5230;&#x54ea;&#x6b65;&#xff1b;&#x70b9;&#x300c;&#x6536;&#x5e55;&#x300d;&#x9762;&#x5305;&#x4ecd;&#x5728;&#x8bb2;&#xff0c;&#x70b9;&#x5934;&#x90e8;&#x56fe;&#x6807;&#x53ef;&#x518d;&#x6b21;&#x964d;&#x5e55;&#x3002;</p>
+            </div>
+            <!-- 出错图标小气泡：重做入口（assetPop 填充） -->
+            <div id="tb-asset-pop" class="hidden"></div>
+            </div>
         </section>
     </div>
 
@@ -177,6 +279,37 @@
 </div>
 
 <div id="tb-laser" aria-hidden="true"></div>
+
+<!-- 框选快问（Sitor 借鉴轮 Phase 2）：选区幕布/框选矩形/提问小窗/答案浮层 -->
+<div id="tb-ask-veil" class="hidden" aria-hidden="true"></div>
+<div id="tb-ask-rect" aria-hidden="true"></div>
+<div id="tb-ask-ask-mask" class="hidden fixed inset-0 z-[75] bg-black/50 flex items-center justify-center p-6">
+    <div class="w-full max-w-md bg-cl-surface rounded-cl border border-cl-border shadow-cl">
+        <div class="px-4 py-3 border-b border-cl-border">
+            <p id="tb-ask-title" class="text-sm font-semibold text-cl-text"></p>
+            <p id="tb-ask-sum" class="text-[11px] text-cl-text-3 mt-1"></p>
+        </div>
+        <div class="px-4 py-3 flex flex-col gap-2">
+            <textarea id="tb-ask-q" rows="3" placeholder=""
+                      class="text-sm rounded-clbtn border border-cl-border px-2 py-1.5 text-cl-text resize-y"></textarea>
+            <p id="tb-ask-err" class="text-xs tb-asset-err hidden"></p>
+        </div>
+        <div class="px-4 py-3 border-t border-cl-border flex items-center justify-end gap-2">
+            <button id="tb-ask-cancel" type="button"
+                    class="px-3 py-1.5 rounded-clbtn text-xs text-cl-text-2 hover:bg-cl-primary-soft cursor-pointer"></button>
+            <button id="tb-ask-go" type="button"
+                    class="px-3 py-1.5 rounded-clbtn text-xs text-cl-text border border-cl-border bg-cl-primary hover:bg-cl-primary-soft cursor-pointer disabled:opacity-50 disabled:cursor-wait"></button>
+        </div>
+    </div>
+</div>
+<div id="tb-ask-ans" class="hidden rounded-cl border border-cl-border bg-cl-surface shadow-cl p-3">
+    <div class="flex items-center justify-between gap-2 mb-1.5">
+        <span id="tb-ask-ans-title" class="text-[11px] tracking-[2px] text-[#86b8a2]"></span>
+        <button id="tb-ask-ans-close" type="button" aria-label="close"
+                class="px-1.5 text-xs text-cl-text-3 hover:text-cl-text cursor-pointer">×</button>
+    </div>
+    <p id="tb-ask-ans-text" class="text-sm text-cl-text whitespace-pre-wrap"></p>
+</div>
 <div class="tb-offscreen" aria-hidden="true"><div id="tb-off-host"></div></div>
 
 <!-- courseware drawer: archived slides of this lesson + export -->
@@ -267,12 +400,13 @@
     var boot = { alive: true, timer: null,
                  retire: function () { this.alive = false;
                      if (this.timer) { clearInterval(this.timer); this.timer = null; }
-                     exStop(); } };
+                     exStop(); if (assetTimer) { clearInterval(assetTimer); assetTimer = null; } } };
     window.__tbBoot = boot;
     function alive() { return boot.alive; }
     var POLL_MS = 1200;
-    var SPLIT_KEY = 'tb_split_ratio';
-    var SPLIT_DEF = 38;              // 38/62 (plan-mandated default)
+    var SPLIT_KEY = 'tb_split_px';   // 幕布改版：字幕区高度改像素基准（旧比例键自然失效回默认一行）
+    var SPLIT_DEF = 44;              // 默认只露一行口播，可拖大（拖动条双击回此行高）
+    var SPLIT_MIN = 40;              // 一行高下限：再小就不叫字幕了
     var PLOT_BIG = 320, PLOT_SMALL = 150;
     var OFF_H = 460;                 // offscreen height when burning an archived page
     var B64_MAX = 2800000;           // single slide PNG base64 gate (~2MB raw)
@@ -395,7 +529,49 @@
         explainUseThis: '\u7528\u8fd9\u7248\uff08\u4e0d\u8017\u79ef\u5206\uff09',
         explainBackCur: '\u56de\u5230\u5f53\u524d\u7248',
         explainUseAsk: '\u628a\u8fd9\u4e00\u7248\u8bbe\u4e3a\u5f53\u524d\u7248\uff1f\u4e0d\u82b1\u79ef\u5206\u3001\u4e5f\u4e0d\u7528\u7b49\u5f85\u751f\u6210\u3002',
-        explainVerErr: '\u5386\u53f2\u7248\u672c\u6253\u5f00\u5931\u8d25\uff1a'
+        explainVerErr: '\u5386\u53f2\u7248\u672c\u6253\u5f00\u5931\u8d25\uff1a',
+        // G2 课级资产清单面板（2026-11-19）
+        assetTitle: '\u672c \u8bfe \u89c6 \u89c9 \u8d44 \u4ea7',
+        assetKindP: 'AI \u8bfe\u7a0b',  /* 2026-11-25 用户裁定：对用户改名「AI 课程」，后端 kind=principle 不动 */
+        assetKindL: '\u4ea4\u4e92\u5b9e\u9a8c',
+        assetPlanned: '\u6392\u961f\u4e2d',
+        assetLoading: '\u751f\u6210\u4e2d',
+        assetReady: '\u5df2\u5c31\u7eea',
+        assetErr: '\u751f\u6210\u5931\u8d25',
+        assetRedo: '\u91cd\u505a',
+        assetProjectTip: '\u70b9\u51fb\u6295\u5c4f\u5e76\u964d\u5e55',
+        assetLabTip: '\u70b9\u51fb\u964d\u5e55\u6253\u5f00\u5b9e\u9a8c\uff0c\u53ef\u76f4\u63a5\u52a8\u624b\u64cd\u4f5c',
+        assetProjected: '\u6b63\u5728\u6295\u5c4f',
+        // 幕布改版（2026-11-21）：卷帘与图标组新增口径
+        curtainUp: '\u6536\u5e55',
+        assetLive: '\u8bb2\u8bfe\u4e2d\uff0c\u70b9\u56fe\u6807\u964d\u5e55',
+        assetNoHtml: '\u8fd9\u4e2a\u5b9e\u9a8c\u8fd8\u6ca1\u6709\u5185\u5bb9',
+        assetClose: '\u5173\u95ed',
+        // 常驻面板两态占位（2026-11-19 用户裁定：区域不许消失）
+        assetIdle: '本课暂未起工 AI 课程：课文生成时自动排产；老课文可用「AI老师讲」指派起工',
+        assetWait: '已起工，清单规划中…',
+        // 框选快问（Sitor 借鉴轮 Phase 2）
+        askBtn: '框选提问',
+        askTitle: '框选快问',
+        askSumHead: '框到：',
+        askSep: ' · ',
+        askTextsUnit: '段文字',
+        askImgsUnit: '张原图',
+        askStageUnit: '动画舞台',
+        askPh: '关于框选的内容，想问什么？（Ctrl+Enter 发送）',
+        askNeedQ: '先写下问题再发',
+        askNone: '这里没框到可读内容，换个区域拉拉看',
+        askGo: '提问',
+        askCancel: '取消',
+        askBusy: '正在想…',
+        askAnsTitle: '老 师 快 答',
+        askFailPre: '没答上来：',
+        // checkpoint 题卡（Sitor 借鉴轮 Phase 3）
+        ckTitle: '随 堂 检 查',
+        ckRight: '答对了，跟着补写的板书再顺一遍',
+        ckWrong: '答错了，看屏幕上补写的纠错板书',
+        ckBusy: '正在判分…',
+        ckFail: '作答失败：'
     };
 
     // ---- tiny helpers
@@ -440,6 +616,8 @@
     var lastStageTopic = null, lastStagePlot = null;   // newest topic / newest plot at last render
     var follow = true, autoScrolling = false;
     var stageBusy = false;
+    // 幕布改版（2026-11-21）：用户手动收幕标记/实验开关态/图标组渲染缓存
+    var assetManualUp = false, labOpenId = null, labBusy = false, lastAssets = [];
     var lessonKey = null, boardTitle = '';
     var outSeen = {}, outQueue = [], outBusy = false, pendingArchive = false, archiving = false;
     var hwMode = false;
@@ -548,26 +726,56 @@
 
     // ---- C-phase stage: sandboxed iframe (protocol unchanged with the micro-lesson host)
     var stageFrame = null, lastCanvas = '', lastPush = null;
-    function simDoc(html) {
+    // checkpoint 题卡状态（Phase 3）：ckSig=已渲染题卡签名（防重建闪动），
+    // lastBranch=最近一次已判分分支（iframe 重挂 onload 补发用）
+    var ckAnsBusy = false, ckSig = '', lastBranch = null;
+    function simDoc(html, extra) {
         var shim = '<script>window.onerror=function(m){parent.postMessage({t:"mc-sim-err",m:String(m).slice(0,200)},"*")};' +
-            'addEventListener("load",function(){setTimeout(function(){parent.postMessage({t:"mc-sim-h",h:document.documentElement.scrollHeight+40},"*")},120)});</' + 'script>';
+            'addEventListener("load",function(){setTimeout(function(){parent.postMessage({t:"mc-sim-h",h:document.documentElement.scrollHeight+40},"*")},120)});</' + 'script>' +
+            // 汉字逐笔（Sitor 借鉴轮 Phase 0）：宿主取好的笔画数据+__hw 渲染器脚本，与 shim 同点注入
+            (extra || '');
         var i = html.indexOf('</head>'); if (i >= 0) return html.slice(0, i) + shim + html.slice(i);
         var j = html.indexOf('</html>'); if (j >= 0) return html.slice(0, j) + shim + html.slice(j);
         return shim + html;
     }
+    // 幕布整画适配（2026-11-24 用户验收：幕布必须全部展示内容，禁止垂直滑杆）：
+    // 内容高超过可用区时像投影仪一样等比缩小（transform scale，命中点浏览器自动
+    // 换算，交互不受损）；容器不可见（clientHeight=0，如被实验遮挡）时跳过，显示后重测
+    function tbFitFrame(f) {
+        var box = f.parentNode, avail = box ? box.clientHeight : 0, h = f.__natH || 0;
+        if (!avail || !h) return;
+        f.style.minHeight = '0';
+        f.style.height = h + 'px';
+        if (h > avail) {
+            f.style.transform = 'scale(' + (avail / h).toFixed(4) + ')';
+            f.style.transformOrigin = 'top center';
+        } else { f.style.transform = 'none'; }
+    }
+    function tbFitAll() {
+        var bs = [el('tb-stage-frame'), el('tb-lab-box')];
+        for (var bi = 0; bi < bs.length; bi++) {
+            if (!bs[bi]) continue;
+            var fs = bs[bi].querySelectorAll('iframe');
+            for (var k = 0; k < fs.length; k++) tbFitFrame(fs[k]);
+        }
+    }
+    window.addEventListener('resize', tbFitAll);
     if (!window.__tbSimHook) {
         window.__tbSimHook = true;
         window.addEventListener('message', function (e) {
             var d = e && e.data;
             if (!d || typeof d !== 'object' || (d.t !== 'mc-sim-h' && d.t !== 'mc-sim-err')) return;
-            var box = el('tb-stage-frame');
-            if (!box) return;
-            var f = null, fs = box.querySelectorAll('iframe');
-            for (var k = 0; k < fs.length; k++) { if (e.source === fs[k].contentWindow) { f = fs[k]; break; } }
+            // 报高来源不限舞台：实验 iframe（tb-lab-box）同样走 shim 报高后整画适配
+            var f = null, bs = [el('tb-stage-frame'), el('tb-lab-box')];
+            for (var bi = 0; bi < bs.length && !f; bi++) {
+                if (!bs[bi]) continue;
+                var fs = bs[bi].querySelectorAll('iframe');
+                for (var k = 0; k < fs.length; k++) { if (e.source === fs[k].contentWindow) { f = fs[k]; break; } }
+            }
             if (!f) return;
             if (d.t === 'mc-sim-h') {
                 var h = parseInt(d.h, 10) || 0;
-                if (h > 0) f.style.height = Math.max(360, Math.min(2000, h)) + 'px';
+                if (h > 0) { f.__natH = h; tbFitFrame(f); }
             } else {
                 var er = el('tb-stage-err');
                 if (er) { er.textContent = ZH.stageErr + (d.m || ZH.unknown); er.classList.remove('hidden'); }
@@ -580,32 +788,74 @@
             try { stageFrame.contentWindow.postMessage({ t: 'mc-step', i: i, n: n, caption: caption }, '*'); } catch (e) { /* not ready */ }
         }
     }
+    // ---- 幕布（黑板区内覆盖层）：卷帘降/收只切 tb-curtain-off 类，动画交给 CSS；
+    // 隐藏不用 .hidden（会和 display:none 打架掉 transition 起步帧）
+    function curtainShow() {
+        var c = el('tb-curtain');
+        if (c) c.classList.remove('tb-curtain-off');
+        assetManualUp = false;   // 任何降幕都视为重新开幕
+    }
+    function curtainHide() {
+        var c = el('tb-curtain');
+        if (c) c.classList.add('tb-curtain-off');
+    }
     function renderStage(a) {
-        var host = el('tb-stage');
+        var host = el('tb-curtain');
         if (!host) return;
         setBanner('anim', (a && a.state === 'generating') ? ZH.animHint : '');
         if (!a || a.state !== 'ready') {
             stageBusy = false;
-            host.classList.add('hidden');
-            if (stageFrame) { stageFrame.remove(); stageFrame = null; lastCanvas = ''; }
+            if (host.classList.contains('tb-curtain-off')) ckClear();   // 幕布还当着家：题卡留给下一幅画复用
+            else { curtainHide(); ckClear(); }   // 收幕即清题卡（与旧「离开舞台即清」同口径）
+            closeLab();
+            // 失效化不依赖 stageFrame 存在（评审 W-2）：逐笔挂载在飞时帧还没建，
+            // 无条件清 lastCanvas 才能让 pending 续体的判据把它丢弃
+            lastCanvas = '';
+            if (stageFrame) { stageFrame.remove(); stageFrame = null; }
             return;
         }
         stageBusy = (a.current >= 0);
-        host.classList.remove('hidden');
+        // 幕布常驻 host：画面照旧更新；降幕时机由下面的起讲自动降与投屏自动降裁定
         el('tb-stage-title').textContent = '\uD83C\uDFAC ' + (a.title || ZH.stageTitle);
         var steps = a.steps || [], n = steps.length;
-        if (n && a.canvas_html !== lastCanvas) {
-            lastCanvas = a.canvas_html;
-            var box = el('tb-stage-frame');
-            box.innerHTML = '';
-            stageFrame = document.createElement('iframe');
-            stageFrame.className = 'tb-stage-iframe';
-            stageFrame.setAttribute('sandbox', 'allow-scripts');
-            stageFrame.setAttribute('referrerpolicy', 'no-referrer');
-            stageFrame.srcdoc = simDoc(a.canvas_html);
-            stageFrame.onload = function () { if (lastPush) stagePost(lastPush[0], lastPush[1], lastPush[2]); };
-            box.appendChild(stageFrame);
-            el('tb-stage-err').classList.add('hidden');
+        // Phase 1 双轨分流：ops 剧本非空走固定渲染器（LLM 不写 JS，逐笔观感由 tb_ops.js
+        // 保证），旧产物无 ops 字段自动回 canvas 轨；比较基准统一用渲染源串
+        var srcHtml = (a.ops && a.ops.length && window.TBOps) ? TBOps.doc(a) : a.canvas_html;
+        if (n && srcHtml !== lastCanvas) {
+            lastCanvas = srcHtml;
+            // 评审 P3-W：换投屏/换剧本必清旧分支引用——新 iframe 的 onload 补发
+            // 只认当前 anim 的判分（当前步已答时 ckRender 会重新 stageBranch）
+            lastBranch = null;
+            ckClear();   // 评审 M-2：换投屏/换剧本必连旧题卡签名一起清——ckSig 不含动画身份，
+                         // 不清会让新 anim 同步签名早退、屏上留旧题面却判新题（题面答案错位）
+            // 幕布改版：换投屏/换剧本=新画面抢视线，自动降幕；实验开着先收
+            labOpenId = null;
+            closeLab();
+            curtainShow();
+            // 标题逐笔：先取笔画数据（TBGlyphs.build 恒 resolve，失败回兜底脚本永不阻塞挂载），
+            // resolve 时若 canvas 又换了则丢弃本次挂载，防旧数据贴到新画布
+            var html = srcHtml, ttl = a.title || '';
+            var prep = (window.TBGlyphs && TBGlyphs.build(ttl)) || Promise.resolve('');
+            prep.then(function (extra) {
+                // 评审 M-1（BoardSpaGuardTest 同口径立法）：异步续体必须验 SPA 令牌，
+                // 否则退休旧实例的迟到续体会抹掉新实例刚挂的舞台帧
+                if (!alive()) return;
+                if (lastCanvas !== html) return;
+                var box = el('tb-stage-frame');
+                box.innerHTML = '';
+                stageFrame = document.createElement('iframe');
+                stageFrame.className = 'tb-stage-iframe';
+                stageFrame.setAttribute('sandbox', 'allow-scripts');
+                stageFrame.setAttribute('referrerpolicy', 'no-referrer');
+                stageFrame.srcdoc = simDoc(html, extra);
+                stageFrame.onload = function () {
+                    if (lastPush) stagePost(lastPush[0], lastPush[1], lastPush[2]);
+                    // 重挂后补画已答分支（tb_ops 文档串不含答题状态，重挂必然发生在这之后）
+                    if (lastBranch) stageBranch(lastBranch[0], lastBranch[1]);
+                };
+                box.appendChild(stageFrame);
+                el('tb-stage-err').classList.add('hidden');
+            });
         }
         var i = (a.current >= 0 && a.current < n) ? a.current : 0;
         el('tb-stage-cap').textContent = (steps[i] && steps[i].caption) || '';
@@ -622,6 +872,313 @@
             d.className = 'tb-stepdot' + (k === i ? ' tb-stepdot-on' : '');
         });
         stagePost(i, n, (steps[i] && steps[i].caption) || '');
+        ckRender(a, i);
+        // 幕布改版：起讲自动降幕；用户手动收幕后尊重用户（assetManualUp），
+        // 不强制重降，改由图标呼吸态引导（renderAssets 里刷）
+        if (stageBusy && !assetManualUp) curtainShow();
+    }
+    // ---- checkpoint 题卡（Sitor 借鉴轮 Phase 3）：题面/选项来自快照（无 answer），
+    // 判分走 POST /api/board/checkpoint 在服务端；对错后向 iframe 发 mc-branch
+    // 画分支板书。题卡放宿主层而非舞台内：沙箱 iframe 不方便交互回传，
+    // 且正确答案绝不进 iframe——学生摸不到判分权威。
+    function stageBranch(s, w) {
+        lastBranch = [s, w];
+        if (stageFrame && stageFrame.contentWindow) {
+            try { stageFrame.contentWindow.postMessage({ t: 'mc-branch', s: s, w: w }, '*'); } catch (e) { /* not ready */ }
+        }
+    }
+    function ckClear() {
+        ckSig = '';
+        lastBranch = null;
+        var box = el('tb-ck');
+        if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+    }
+    function ckResultLine(box, okk) {
+        var res = box.querySelector('.tb-ck-res');
+        if (!res) return;
+        res.textContent = okk ? ZH.ckRight : ZH.ckWrong;
+        res.style.color = okk ? '#16a34a' : '#dc2626';
+    }
+    // 答后代言播报（2026-11-26 实弹「老师一直干等」轮）：学生静默点击时
+    // 老师的大脑零输入会僵住等——即时告知的唯一通道是课堂麦克风（用户实弹
+    // 自证：口头说「我选择了C」老师就接）；工具返回递话要等老师先动。所以
+    // 判分成功后页面经喇叭替学生说一句，把字母与结果一起说全（老师手里
+    // 没有正确答案，声音必须自包含）；老师应声动作时，检查点结果镜再递细则
+    // 加固。兜底：设备听不见（静音/远距）机制不破——结果仍在下次工具返回里。
+    function ckSay(letter, okk) {
+        try {
+            if (!window.speechSynthesis) return;
+            var go = function () {
+                try {
+                    var u = new SpeechSynthesisUtterance('我选了' + letter +
+                        (okk ? '，答对了。' : '，答错了。'));
+                    u.lang = 'zh-CN'; u.rate = 1.1; u.volume = 1;
+                    window.speechSynthesis.speak(u);
+                } catch (e) { /* 合成器不可用静默，不阻断判分链 */ }
+            };
+            // 本页若有语音在播（如重播提示）让一拍再开口，避免叠音
+            if (window.speechSynthesis.speaking) setTimeout(go, 1500); else go();
+        } catch (e) { /* API 异常整体忽略 */ }
+    }
+    function ckRender(a, i) {
+        var box = el('tb-ck');
+        if (!box) return;
+        var steps = a.steps || [];
+        var c = ((steps[i] || {}).checkpoint) || null;
+        if (!c || !(c.options || []).length) {
+            if (ckSig !== '' || !box.classList.contains('hidden')) ckClear();
+            return;
+        }
+        var done = !!c.done, correct = !!c.correct;
+        var sig = i + (done ? (correct ? ':R' : ':W') : (ckAnsBusy ? ':B' : ':O'));
+        if (sig === ckSig) {
+            // 状态没变不重建，但已答步必须重发分支：老师回退会让 iframe 清空重放
+            // （goto back 会带走分支笔画），而重放只走 M.ops 不含分支——靠 tb_ops
+            // 的 id 闸幂等，重复补发无副作用
+            if (done) stageBranch(i, correct ? 'right' : 'wrong');
+            return;
+        }
+        ckSig = sig;
+        box.classList.remove('hidden');
+        box.innerHTML = '';
+        var hd = document.createElement('div');
+        hd.className = 'tb-ck-head'; hd.textContent = ZH.ckTitle;
+        box.appendChild(hd);
+        var q = document.createElement('div');
+        q.className = 'tb-ck-q'; q.textContent = c.question || '';
+        box.appendChild(q);
+        var opts = c.options || [];
+        for (var k = 0; k < opts.length; k++) {
+            (function (k) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'tb-ck-opt';
+                b.textContent = 'ABCD'.charAt(k) + '. ' + opts[k];
+                if (done || ckAnsBusy) b.disabled = true;
+                b.onclick = function () { ckAnswer(i, k); };
+                box.appendChild(b);
+            })(k);
+        }
+        var res = document.createElement('div');
+        res.className = 'tb-ck-res';
+        box.appendChild(res);
+        if (done) {
+            // 已答步的重放/重投：快照只有 done/correct 无正确索引，不回头高亮选项
+            ckResultLine(box, correct);
+            stageBranch(i, correct ? 'right' : 'wrong');
+        }
+    }
+    function ckAnswer(step, choice) {
+        if (!alive() || ckAnsBusy) return;
+        var box = el('tb-ck');
+        if (!box) return;
+        ckAnsBusy = true;
+        var bs0 = box.querySelectorAll('.tb-ck-opt');
+        for (var k = 0; k < bs0.length; k++) bs0[k].disabled = true;
+        api('POST', '/api/board/checkpoint', { step: step, choice: choice }).then(function (d) {
+            ckAnsBusy = false;
+            if (!alive()) return;
+            var okk = !!(d && d.correct);
+            var ans = (d && typeof d.answer === 'number') ? d.answer : -1;
+            // 重新查 DOM：在飞期间 paint 可能已按 ':B' 签名重建过按钮
+            var bs = box.querySelectorAll('.tb-ck-opt');
+            for (var k = 0; k < bs.length; k++) {
+                bs[k].disabled = true;
+                if (k === ans) bs[k].classList.add('tb-ck-right');
+                else if (k === choice) bs[k].classList.add('tb-ck-wrongsel');
+            }
+            ckResultLine(box, okk);
+            ckSig = step + (okk ? ':R' : ':W');   // 与后续快照签名一致，不触发重建闪动
+            stageBranch(step, okk ? 'right' : 'wrong');
+            ckSay('ABCD'.charAt(choice), okk);    // 代言播报：老师即时应声
+        }).catch(function (e) {
+            ckAnsBusy = false;
+            if (!alive()) return;
+            var res = box.querySelector('.tb-ck-res');
+            if (res) {
+                res.textContent = ZH.ckFail + String((e && e.message) || e).slice(0, 40);
+                res.style.color = '#dc2626';
+            }
+            ckSig = '';   // 回到未答签名：下次 paint 重建可点按钮
+        });
+    }
+    // ---------------------------------------------------------------- G2 课级资产清单面板
+    function fetchAssets() {
+        if (!alive() || !curAssetKey) return;
+        api('GET', '/api/lesson/assets?key=' + encodeURIComponent(curAssetKey)).then(function (d) {
+            if (alive()) renderAssets((d && d.items) || []);
+        }).catch(function () { /* 轻轮询失败静默：不打断讲课，下一轮再试 */ });
+    }
+    function ensureAssetPoll(on) {
+        if (on && !assetTimer) {
+            assetTimer = setInterval(function () {
+                if (!alive()) { clearInterval(assetTimer); assetTimer = null; return; }
+                fetchAssets();
+            }, ASSET_POLL_MS);
+        } else if (!on && assetTimer) { clearInterval(assetTimer); assetTimer = null; }
+    }
+    // ---- 幕布改版（2026-11-21 用户裁定）：tb-assets 清单面板废除，资产入口=黑板头部图标组；
+    // 原理图（对用户名「AI 课程」，2026-11-25 改名）ready=投屏后自动降幕，实验 ready=幕内渲染 content.html（detail 接口取料）
+    function renderAssets(items) {
+        var box = el('tb-asset-icons');
+        if (!box) return;
+        lastAssets = items || [];   // 缓存给收幕按钮/呼吸态刷新用
+        items = lastAssets;
+        var note = el('tb-asset-note');
+        // 2026-11-19 裁定「状态可见但绝不堆横条」的新载体：未起工/规划中收进图标组右侧一行小字
+        if (!curAssetKey) {
+            ensureAssetPoll(false);
+            box.innerHTML = '';
+            if (note) { txt(note, ZH.assetIdle); note.classList.remove('hidden'); }
+            return;
+        }
+        if (note) note.classList.add('hidden');
+        if (!items.length) {
+            ensureAssetPoll(true);   // 已起工未出清单：轻轮询等规划落行
+            box.innerHTML = '';
+            if (note) { txt(note, ZH.assetWait); note.classList.remove('hidden'); }
+            return;
+        }
+        // 图标重渲染前必须清行（2026-11-20 实弹 bug 同口径立法：轮询重复追加会把图标抄成 N 组）
+        box.innerHTML = '';
+        var busy = false;
+        var liveIco = null;   // 评审 W-2：显式 var，不留隐式全局
+        items.forEach(function (it) {
+            var isP = it.kind === 'principle';
+            var ico = document.createElement('button');
+            ico.type = 'button';
+            ico.className = 'tb-asset-ico' + (assetProjId === it.id ? ' tb-asset-on' : '');
+            var live = (assetManualUp && stageBusy && assetProjId === it.id);
+            if (live) ico.title = ZH.assetLive;
+            else ico.title = (it.title || (isP ? ZH.assetKindP : ZH.assetKindL))
+                + ' \u00b7 ' + (it.state === 'ready' ? ZH.assetReady
+                    : it.state === 'error' ? ZH.assetErr
+                    : it.state === 'generating' ? ZH.assetLoading : ZH.assetPlanned);
+            // lucide sprite 图标与课文页同口径：lightbulb=AI 课程 / flask-conical=交互实验
+            var svgNS = 'http://www.w3.org/2000/svg';
+            var sv = document.createElementNS(svgNS, 'svg');
+            sv.setAttribute('aria-hidden', 'true');
+            var us = document.createElementNS(svgNS, 'use');
+            us.setAttribute('href', '/static/icons/lucide-sprite.svg#' +
+                (isP ? 'li-lightbulb' : 'li-flask-conical'));
+            sv.appendChild(us); ico.appendChild(sv);
+            var bd = document.createElement('span');
+            bd.className = 'tb-ico-badge';
+            if (it.state === 'planned' || it.state === 'generating') {
+                busy = true;
+                bd.className += ' tb-ico-load';
+                var sp = document.createElement('span'); sp.className = 'tb-spin'; sp.textContent = '\u27F3';
+                bd.appendChild(sp);
+            } else if (it.state === 'ready') {
+                bd.className += ' tb-ico-ok'; bd.textContent = live ? '\u25B6' : '\u2713';
+                if (live) { bd.className += ' tb-ico-live'; liveIco = ico; }
+            } else {
+                bd.className += ' tb-ico-err'; bd.textContent = '\u2717';
+            }
+            ico.appendChild(bd);
+            ico.addEventListener('click', function () {
+                if (it.state === 'ready') { isP ? assetProject(it.id) : openLab(it.id); }
+                else if (it.state === 'error') { assetPop(it); }
+            });
+            box.appendChild(ico);
+        });
+        if (liveIco) liveIco.classList.add('tb-ico-live');
+        ensureAssetPoll(busy);
+    }
+    function assetProject(id) {
+        if (assetProjBusy) return;
+        assetProjBusy = true;
+        api('POST', '/api/board/anim/project', { asset_id: id }).then(function () {
+            if (!alive()) { assetProjBusy = false; return; }   // 评审 M-1：续体验令牌
+            assetProjId = id; fetchAssets();   // 主 poll 会把新舞台刷出来
+            // 评审 M-1：重投同一剧本 srcHtml 不变、挂载分支不会走，收幕态点了永不降幕——
+            // 与 openLab 同口径，投屏成功直接降幕（curtainShow 自带 assetManualUp 复位）
+            curtainShow();
+        }).catch(function (e) { setBanner('asset', (e && e.message) || String(e), 4000); })
+          .then(function () { assetProjBusy = false; });
+    }
+    function assetRedo(id) {
+        api('POST', '/api/lesson/assets/refresh', { id: id, deep: false }).then(function () {
+            // 评审 W-3：重做即收气泡——旧错误文本不许挂在板区右上遮着
+            var pop = el('tb-asset-pop');
+            if (pop) { pop.classList.add('hidden'); pop.innerHTML = ''; }
+            ensureAssetPoll(true); fetchAssets();
+        }).catch(function (e) { setBanner('asset', (e && e.message) || String(e), 4000); });
+    }
+    function closeLab() {
+        labOpenId = null;
+        var box = el('tb-lab-box');
+        if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
+        var sf = el('tb-stage-frame');
+        if (sf) { sf.classList.remove('hidden'); tbFitAll(); }   // 舞台重新露出：按新可用高整画适配
+    }
+    function openLab(id) {
+        if (labBusy) return;
+        // 再点同一实验图标=收幕（用户裁定：图标即开关）；与收幕按钮同口径置手动态，
+        // 否则讲课中下一轮 poll 会被 stageBusy 闸顶回降幕，用户以为「关不掉」（评审 W-1）
+        if (labOpenId === id && !el('tb-curtain').classList.contains('tb-curtain-off')) { closeLab(); assetManualUp = true; curtainHide(); renderAssets(lastAssets); return; }
+        labBusy = true;
+        api('GET', '/api/lesson/assets/detail?key=' + encodeURIComponent(curAssetKey)).then(function (d) {
+            labBusy = false;
+            if (!alive()) return;
+            var its = (d && d.items) || [], hit = null;
+            for (var k = 0; k < its.length; k++) { if (its[k].id === id) { hit = its[k]; break; } }
+            if (!hit || hit.state !== 'ready' || !hit.content) { setBanner('asset', ZH.assetNoHtml, 4000); return; }
+            var html = hit.content;
+            // detail 接口的 content 经 jsonify 到前端已是对象 {title, html}（课文页同口径
+            // (a.content||{}).html）；旧代码 JSON.parse(对象) 转串成 "[object Object]" 抛错被吞、
+            // 再把对象赋 srcdoc → 幕布显示 "[object Object]"。兼容三种形态：对象/JSON 串/裸 HTML
+            if (html && typeof html === 'object') html = String(html.html || '');
+            else if (typeof html === 'string') {
+                // 评审 Minor（2026-11-24）：串形态与对象形态同口径——解出对象后无论 html
+                // 键是否存在都取 .html（缺失即空串落下方拦截），不得拿 JSON 原文当裸 HTML 上映幕
+                try { var j = JSON.parse(html); if (j && typeof j === 'object') html = String(j.html || ''); } catch (e0) { /* 裸 HTML */ }
+            }
+            html = String(html || '');
+            if (!html) { setBanner('asset', ZH.assetNoHtml, 4000); return; }
+            // 实验与舞台分容器互斥：舞台 iframe 留在 DOM 不动（继续收 mc-step 保持当前步），
+            // 关实验即见最新画面；实验页同样加 simDoc shim 报高，供 tbFitFrame 整画适配幕布
+            //（2026-11-24 裁定改：旧「裸 srcdoc 免 mc-sim-h 干扰」口径废除，报高即适配前提）
+            el('tb-stage-frame').classList.add('hidden');
+            var box = el('tb-lab-box');
+            box.innerHTML = '';
+            var f = document.createElement('iframe');
+            f.setAttribute('sandbox', 'allow-scripts');
+            f.setAttribute('referrerpolicy', 'no-referrer');
+            f.srcdoc = simDoc(html);
+            box.appendChild(f);
+            box.classList.remove('hidden');
+            labOpenId = id;
+            txt(el('tb-stage-title'), '\uD83D\uDD2C ' + (hit.title || ZH.assetKindL));
+            curtainShow();
+            renderAssets(lastAssets);
+        }).catch(function (e) { labBusy = false; setBanner('asset', (e && e.message) || String(e), 4000); });
+    }
+    // 出错图标小气泡：错误详情 + 重做入口（复用 assetRedo，浅显 textContent 组装不拼 HTML）
+    function assetPop(it) {
+        var pop = el('tb-asset-pop');
+        if (!pop || !it) return;
+        pop.innerHTML = '';
+        var t = document.createElement('div');
+        t.className = 'tb-asset-pop-title';
+        t.textContent = it.title || (it.kind === 'principle' ? ZH.assetKindP : ZH.assetKindL);
+        pop.appendChild(t);
+        var e2 = document.createElement('div');
+        e2.className = 'tb-asset-pop-err';
+        e2.textContent = ZH.assetErr + '：' + (it.error || ZH.unknown);
+        pop.appendChild(e2);
+        var row = document.createElement('div');
+        row.className = 'tb-asset-pop-row';
+        var bx = document.createElement('button');
+        bx.type = 'button'; bx.className = 'tb-asset-redo'; bx.textContent = ZH.assetClose;
+        bx.addEventListener('click', function () { pop.classList.add('hidden'); });
+        row.appendChild(bx);
+        var br = document.createElement('button');
+        br.type = 'button'; br.className = 'tb-asset-redo'; br.textContent = ZH.assetRedo;
+        br.addEventListener('click', function () { pop.classList.add('hidden'); assetRedo(it.id); });
+        row.appendChild(br);
+        pop.appendChild(row);
+        pop.classList.remove('hidden');
     }
     // ---------------------------------------------------------------- caption stream (top zone)
     function txt(node, s) { node.textContent = (s == null ? '' : String(s)); }
@@ -837,6 +1394,30 @@
     function plotBoxPaint(box, item, big, live) {
         box.innerHTML = '';
         var inst = null;
+        // 表现统一轮（2026-11-24 用户裁定）：board_draw 可转图型带逐笔剧本
+        // （服务端确定性转换，零等待）→ 画面列用白板同款固定渲染器在沙箱
+        // iframe 里画出；无剧本（stats/mermaid/reveal 分步/转换失败）照旧
+        // TBCharts，一条退回路径都不删。新画当场从动画起（mc-step 0 逐笔），
+        // 回看/刷新超 12s 直接终帧（mc-step 1 途经步瞬时重放，不重复画）。
+        if (live && item.data && item.data.ops_play && window.TBOps) {
+            var of = document.createElement('iframe');
+            of.setAttribute('sandbox', 'allow-scripts');
+            of.setAttribute('referrerpolicy', 'no-referrer');
+            of.className = 'block mx-auto rounded';
+            of.style.width = '100%';
+            of.style.maxWidth = Math.round((big ? PLOT_BIG : PLOT_SMALL) / 0.6) + 'px';
+            of.style.aspectRatio = '5 / 3';   // viewBox 1000x600 同比例，内部 svg 自然填满
+            of.style.border = '0';
+            of.title = item.text || '';
+            var hot = (Date.now() - (item.ts || 0)) < 12000;   // 卡 ts 是毫秒（_append_locked 同口径）
+            of.srcdoc = TBOps.doc(item.data.ops_play);
+            of.onload = function () {
+                try { of.contentWindow.postMessage({ t: 'mc-step', i: hot ? 0 : 1, n: 2 }, '*'); }
+                catch (e) { /* 未就绪丢弃，重挂自愈 */ }
+            };
+            box.appendChild(of);
+            return null;
+        }
         // 原图卡（plot_type=image）：真图片不是图表，ECharts 不接、激光笔自然禁用
         if (item.data && item.data.plot_type === 'image') {
             var im = document.createElement('img');
@@ -1325,6 +1906,11 @@
     }
     // ---------------------------------------------------------------- state -> DOM + polling
     var lastState = { items: [], speech: [] }, outTries = {}, pagesDone = 0;
+    // G2 资产面板轻轮询状态（独立于主 state 轮询：3s，生成期才开轮，全终态停轮）
+    var ASSET_POLL_MS = 3000;
+    // curAssetKey 故意初始 undefined（非 null）：首帧 paint 里 null!==undefined 必成立，
+    // 保证未起工也走一次 renderAssets 落占位文案（评审 m-1：常驻三态不得有空白首帧）
+    var curAssetKey, assetTimer = null, assetProjId = null, assetProjBusy = false;
     // sticky 课中标记：一旦有卡/有字幕就置真不再回退（board_clear 清空 items 后，
     // 占位文案仍区分课前/课中；页面重载即重新判定，符合预期）
     var inClass = false;
@@ -1356,6 +1942,12 @@
             assignPending = null; setBanner('assign', '');
         }
         renderStage(s.anim);
+        // G2：本课资产键变化（起课/换课）即重置面板投屏高亮并拉一次清单
+        if ((s.asset_key || null) !== curAssetKey) {
+            curAssetKey = s.asset_key || null;
+            assetProjId = null;
+            if (curAssetKey) { fetchAssets(); } else { renderAssets([]); }
+        }
         var f = s.focus || null;
         if (f && curFocus && curFocus.seq === f.seq) f = null;    // same event: already aimed
         curFocus = s.focus || null;
@@ -1369,6 +1961,7 @@
         if (firstFrame) { firstFrame = false; stickBottom(); }
         // advance the rev cursor only after a full frame: a mid-paint throw keeps the
         // next poll fetching the same snapshot so the frame replays instead of sticking
+        if (askAnsOpen) { show('tb-ask-ans', false); askAnsOpen = false; }  // 框选快答过期：讲课推进自动收起
         lastRev = s.rev;
     }
     function poll() {
@@ -1556,16 +2149,16 @@
             pumpOutbox();
         });
     }
-    // ---------------------------------------------------------------- draggable split (38/62 default)
+    // ---------------------------------------------------------------- draggable split（幕布改版：像素基准，默认一行）
     var splitRatio = SPLIT_DEF;
     function readSplit() {
-        try { var v = parseInt(localStorage.getItem(SPLIT_KEY), 10); return (v >= 20 && v <= 80) ? v : SPLIT_DEF; }
+        try { var v = parseInt(localStorage.getItem(SPLIT_KEY), 10); return (v >= SPLIT_MIN && v <= 400) ? v : SPLIT_DEF; }
         catch (e) { return SPLIT_DEF; }
     }
     function applySplit(r) {
         splitRatio = r;
         var z = el('tb-zone-sub');
-        if (z) z.style.flex = '0 0 ' + r + '%';
+        if (z) z.style.flex = '0 0 ' + r + 'px';
         try { localStorage.setItem(SPLIT_KEY, String(r)); } catch (e) { /* private mode */ }
     }
     function resizeCharts() {
@@ -1579,10 +2172,12 @@
     function wireDivider() {
         var dv = el('tb-divider'), wrap = el('tb-split');
         if (!dv || !wrap) return;
-        function ratioFromY(y) {
+        function pxFromY(y) {
             var b = wrap.getBoundingClientRect();
-            var h = Math.max(120, b.height - 14);
-            return Math.max(20, Math.min(80, Math.round(((y - b.top) / h) * 100)));
+            // 评审 W-4：上限视口感知——拉到底也给黑板区留至少 180px（板头+板体+时间轴），
+            // 小屏不再被固定 352px 承诺挤没黑板区
+            var max = Math.max(SPLIT_MIN, Math.round(b.height) - 180);
+            return Math.max(SPLIT_MIN, Math.min(max, Math.round(y - b.top - 4)));
         }
         dv.addEventListener('mousedown', function (ev) { startDrag(ev, false); });
         dv.addEventListener('touchstart', function (ev) { startDrag(ev, true); });
@@ -1592,7 +2187,7 @@
             document.body.style.userSelect = 'none';
             function move(e2) {
                 var p = touch ? (e2.touches && e2.touches[0]) : e2;
-                if (p) applySplit(ratioFromY(p.clientY));
+                if (p) applySplit(pxFromY(p.clientY));
             }
             function up() {
                 document.body.style.userSelect = '';
@@ -2108,6 +2703,192 @@
             exBtn(true); exStart(false);
         }).catch(function () { if (alive()) { exBtn(true); exStart(false); } });
     }
+    // ---------------------------------------------------------------- 框选快问（Sitor 借鉴轮 Phase 2）
+    // 选区层拖框 → 结构化取料（DOM 矩形相交，非像素截图：舞台 iframe 在 sandbox
+    // 无 same-origin 拍不到，图卡取已水合原图 dataUrl 比截图更清晰）→ quick_ask。
+    // 答案浮层不中断讲课：paint 里 rev 前进即自动收起。
+    var askDrag = null, askBusy = false, askAnsOpen = false, askHits = [], askSel = null;
+    function rectsHit(a, b) {
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    }
+    function askClearHits() {
+        askHits.forEach(function (n) { try { n.classList.remove('tb-ask-hit'); } catch (e) { } });
+        askHits = [];
+    }
+    function askEnter() {
+        if (askBusy || !alive()) return;
+        askHideAns();
+        show('tb-ask-ask-mask', false);
+        var v = el('tb-ask-veil');
+        if (v) v.classList.remove('hidden');
+    }
+    function askExit() {
+        show('tb-ask-veil', false);
+        var r = el('tb-ask-rect');
+        if (r) r.style.display = 'none';
+        askClearHits();
+        askDrag = null;
+    }
+    function askDrawRect(x0, y0, x1, y1) {
+        var r = el('tb-ask-rect');
+        if (!r) return;
+        r.style.display = 'block';
+        r.style.left = Math.min(x0, x1) + 'px';
+        r.style.top = Math.min(y0, y1) + 'px';
+        r.style.width = Math.abs(x1 - x0) + 'px';
+        r.style.height = Math.abs(y1 - y0) + 'px';
+    }
+    function askCollect(rc) {
+        // 文字源：字幕行/板书卡的顶层卡（空态占位文案是噪音，排除）
+        var texts = [], hits = [];
+        [el('tb-stream'), el('tb-board')].forEach(function (h) {
+            if (!h) return;
+            Array.prototype.forEach.call(h.children, function (n) {
+                if (n.id === 'tb-stream-empty' || n.id === 'tb-board-welcome') return;
+                var b = n.getBoundingClientRect();
+                if (b.width < 4 || b.height < 4 || !rectsHit(rc, b)) return;
+                var t = (n.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!t) return;
+                texts.push(t.slice(0, 300));
+                hits.push(n);
+            });
+        });
+        // 舞台：iframe 内部拍不到，改取快照文字（标题 + 当前步字幕，宿主 DOM 实读）。
+        // 幕布改版：收幕（tb-curtain-off）时不可见，框选不命中。
+        var stage = null;
+        var stg = el('tb-curtain');
+        if (stg && !stg.classList.contains('tb-curtain-off') && rectsHit(rc, stg.getBoundingClientRect())) {
+            hits.push(stg);
+            stage = {
+                title: ((el('tb-stage-title') || {}).textContent || '').trim().slice(0, 60),
+                caption: ((el('tb-stage-cap') || {}).textContent || '').trim().slice(0, 80)
+            };
+        }
+        // 图：已水合的原图 dataUrl（只收 png/jpeg，svg data-uri 视觉模型不接；
+        // 过小缩略图不取，免得给模型送马赛克）
+        var images = [];
+        var ims = document.querySelectorAll('#tb-split img');
+        Array.prototype.forEach.call(ims, function (im) {
+            var b = im.getBoundingClientRect();
+            if (b.width < 24 || b.height < 24 || !rectsHit(rc, b)) return;
+            var m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(im.getAttribute('src') || '');
+            if (m) { images.push({ mime: m[1], b64: m[2] }); hits.push(im); }
+        });
+        texts = texts.slice(0, 12); images = images.slice(0, 3);
+        hits.forEach(function (n) { try { n.classList.add('tb-ask-hit'); } catch (e) { } });
+        askHits = hits;
+        return { texts: texts, images: images, stage: stage };
+    }
+    function askSumText(sel) {
+        var bits = [];
+        if (sel.texts.length) bits.push(sel.texts.length + ZH.askTextsUnit);
+        if (sel.images.length) bits.push(sel.images.length + ZH.askImgsUnit);
+        if (sel.stage) bits.push(ZH.askStageUnit);
+        return ZH.askSumHead + bits.join(ZH.askSep);
+    }
+    function askOpenDialog(sel) {
+        askSel = sel;
+        txt(el('tb-ask-title'), ZH.askTitle);
+        txt(el('tb-ask-sum'), askSumText(sel));
+        var q = el('tb-ask-q');
+        if (q) { q.value = ''; q.placeholder = ZH.askPh; }
+        askErr('');
+        show('tb-ask-ask-mask', true);
+        askBtnGo(false, ZH.askGo);
+        if (q) q.focus();
+    }
+    function askCloseDialog() { show('tb-ask-ask-mask', false); askExit(); askSel = null; }  // 清引用：免得悬着最多 4.5MB 的 b64 取料
+    function askErr(t) {
+        var e = el('tb-ask-err');
+        if (!e) return;
+        e.textContent = t || '';
+        e.classList.toggle('hidden', !t);
+    }
+    function askBtnGo(dis, label) {
+        var g = el('tb-ask-go');
+        if (!g) return;
+        g.disabled = dis; txt(g, label);
+    }
+    function askShowAns(t) {
+        txt(el('tb-ask-ans-title'), ZH.askAnsTitle);
+        txt(el('tb-ask-ans-text'), t);
+        show('tb-ask-ans', true);
+        askAnsOpen = true;
+    }
+    function askHideAns() { show('tb-ask-ans', false); askAnsOpen = false; }
+    function askSubmit() {
+        if (!alive() || askBusy || !askSel) return;
+        var qe = el('tb-ask-q');
+        var q = ((qe || {}).value || '').trim();
+        if (!q) { askErr(ZH.askNeedQ); return; }
+        askBusy = true;
+        askBtnGo(true, ZH.askBusy);
+        var sel = askSel;            // 先扣住取料：askCloseDialog 会清引用
+        askCloseDialog();
+        askShowAns(ZH.askBusy);
+        var body = { q: q, texts: sel.texts, images: sel.images };
+        if (sel.stage) body.stage = sel.stage;
+        api('POST', '/api/board/quick_ask', body).then(function (d) {
+            if (!alive()) return;
+            askBusy = false;
+            askShowAns((d && d.answer) || (ZH.askFailPre + '模型没给出内容'));
+        }).catch(function (e) {
+            if (!alive()) return;
+            askBusy = false;
+            askShowAns(ZH.askFailPre + String((e && e.message) || e).slice(0, 60));
+        });
+    }
+    function wireAsk() {
+        var ab = el('tb-ask-btn');
+        if (ab) ab.onclick = askEnter;
+        var v = el('tb-ask-veil');
+        if (v) v.addEventListener('mousedown', function (e) {
+            if (e.button !== 0 || askDrag) return;
+            askDrag = { x0: e.clientX, y0: e.clientY };
+            askDrawRect(e.clientX, e.clientY, e.clientX, e.clientY);
+            e.preventDefault();
+        });
+        // document 级监听：旧 SPA 实例的 handler 用 alive() 自灭，不会串到新实例的 DOM
+        document.addEventListener('mousemove', function (e) {
+            if (!alive() || !askDrag) return;
+            askDrawRect(askDrag.x0, askDrag.y0, e.clientX, e.clientY);
+        });
+        document.addEventListener('mouseup', function (e) {
+            if (!alive() || !askDrag) return;
+            var x0 = askDrag.x0, y0 = askDrag.y0, x1 = e.clientX, y1 = e.clientY;
+            askDrag = null;
+            if (Math.abs(x1 - x0) < 8 || Math.abs(y1 - y0) < 8) { askExit(); return; }
+            var rc = { left: Math.min(x0, x1), top: Math.min(y0, y1),
+                       right: Math.max(x0, x1), bottom: Math.max(y0, y1) };
+            var sel = askCollect(rc);
+            if (!sel.texts.length && !sel.images.length && !sel.stage) {
+                setBanner('ask', ZH.askNone, 3000);
+                askExit();
+                return;
+            }
+            show('tb-ask-veil', false);   // 幕布收起，保留框与高亮给小窗当背景
+            askOpenDialog(sel);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (!alive()) return;
+            if (e.key === 'Escape') { askExit(); askCloseDialogSilent(); }
+            var m = el('tb-ask-ask-mask');
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && m &&
+                !m.classList.contains('hidden')) { askSubmit(); }
+        });
+        var ac = el('tb-ask-cancel');
+        if (ac) ac.onclick = askCloseDialog;
+        var ag = el('tb-ask-go');
+        if (ag) ag.onclick = askSubmit;
+        var am = el('tb-ask-ask-mask');
+        if (am) am.addEventListener('click', function (e) { if (e.target === am) askCloseDialog(); });
+        var acs = el('tb-ask-ans-close');
+        if (acs) acs.onclick = askHideAns;
+    }
+    function askCloseDialogSilent() {   // Esc 只关小窗；框与高亮由 askExit 清
+        show('tb-ask-ask-mask', false);
+        askSel = null;
+    }
     function wireButtons() {
         var lb = el('tb-lesson-btn');
         if (lb) lb.onclick = function () { openDrawer(lessonKey); };
@@ -2157,6 +2938,10 @@
         txt(el('tb-prep-cancel'), ZH.prepCancel);
         txt(el('tb-prep-go'), ZH.prepGo);
         txt(el('tb-back-btn'), ZH.backNew);
+        txt(el('tb-ask-btn'), ZH.askBtn);
+        txt(el('tb-ask-cancel'), ZH.askCancel);
+        txt(el('tb-ask-go'), ZH.askGo);
+        txt(el('tb-ask-ans-title'), ZH.askAnsTitle);
         txt(el('tb-explain-btn'), ZH.explainBtn);
         txt(el('tb-explain-vers'), ZH.explainVers);
         txt(el('tb-explain-close'), ZH.explainClose);
@@ -2166,7 +2951,16 @@
         wireScroll();
         wireDivider();
         wireButtons();
+        wireAsk();
         applySplit(readSplit());
+        // 幕布改版：收幕按钮=用户裁定「画面暂时隐蔽」，之后的降幕时机交给图标组
+        var cu = el('tb-curtain-up');
+        if (cu) {
+            txt(cu, ZH.curtainUp);
+            cu.addEventListener('click', function () {
+                assetManualUp = true; curtainHide(); renderAssets(lastAssets);
+            });
+        }
         if (!window.TBCharts || !TBCharts.ready().echarts) setBanner('eng', ZH.chartMiss);
         poll();
         checkAssign();   // v0.2.8: web-side "AI teacher assign" -> banner + auto start lesson

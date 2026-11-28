@@ -2,11 +2,12 @@
 """目标导向学习 API 契约测试（Flask test client，LLM 全 monkeypatch 不烧积分）。
 
 运行方式（server/ 目录）：python -m pytest tests/test_course_api.py -v
-覆盖：POST/GET/DELETE /api/course/goals、GET .../goals/<id>/tree、
-积分不足 402、LLM 非法不落脏数据、删除级联、学科删除防护（Spec §9）。
+覆盖：POST/GET/DELETE /api/course/goals（R10 异步契约：提交→轮询 task 终态）、
+GET .../goals/<id>/tree、积分不足、LLM 非法不落脏数据、删除级联、学科删除防护（Spec §9）。
 """
 import json
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -37,6 +38,8 @@ def client():
 def _reg(client, uname):
     r = client.post("/api/auth/register", json={"username": uname, "password": PW})
     assert r.status_code == 200, r.get_json()
+    from conftest import seed_balance
+    seed_balance(r.get_json()["data"]["user_id"])  # 受理层积分预检闸需余额>0
     return r.get_json()["data"]
 
 
@@ -63,7 +66,22 @@ def _conn():
 @pytest.fixture()
 def good_llm(monkeypatch):
     from services import course_service as cs
-    monkeypatch.setattr(cs, "_llm", lambda prompt, scene="": _mods())
+    monkeypatch.setattr(cs, "_llm", lambda prompt, scene="", uid=None: _mods())
+
+
+def _gen(client, au, payload, timeout=30.0):
+    """POST goals 异步受理 + 轮询任务到终态（R10 契约），返回终态 task dict。"""
+    r = client.post("/api/course/goals", json=payload, headers=_h(au["token"]))
+    assert r.status_code == 200, r.get_json()
+    tid = r.get_json()["data"]["task_id"]
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        t = client.get(f"/api/course/goals/task/{tid}",
+                       headers=_h(au["token"])).get_json()["data"]["task"]
+        if t["status"] in ("done", "error"):
+            return t
+        time.sleep(0.05)
+    raise AssertionError("goal-gen 任务超时未终态")
 
 
 class TestCourseGoals:
@@ -71,11 +89,10 @@ class TestCourseGoals:
 
     def test_create_goal(self, client, au, good_llm):
         subj = self.MOD + "S1"
-        r = client.post("/api/course/goals", json={"subject_name": subj, "goal_text": "我要系统学会" + subj},
-                        headers=_h(au["token"]))
-        body = r.get_json()
-        assert body["success"], body
-        d = body["data"]
+        t = _gen(client, au, {"subject_name": subj, "goal_text": "我要系统学会" + subj})
+        assert t["status"] == "done", t
+        assert t["stage"] == "done" and t["pct"] == 100
+        d = {k: t[k] for k in ("goal", "modules", "progress")}
         gid = d["goal"]["id"]
         assert gid > 0
         assert d["goal"]["status"] == "ready"
@@ -123,25 +140,40 @@ class TestCourseGoals:
         import credits_service as cr
         from services import course_service as cs
 
-        def boom(prompt, scene=""):
+        def boom(prompt, scene="", uid=None):
             raise cr.InsufficientCreditsError(balance=1)
         monkeypatch.setattr(cs, "_llm", boom)
-        r = client.post("/api/course/goals", json={"subject_name": self.SUBJ, "goal_text": "积分不足测试目标"},
-                        headers=_h(au["token"]))
-        assert r.status_code == 402
-        body = r.get_json()
-        assert body["credits_insufficient"] is True and body["credit_balance"] == 1
+        t = _gen(client, au, {"subject_name": self.SUBJ, "goal_text": "积分不足测试目标"})
+        assert t["status"] == "error"
+        assert t["credits_insufficient"] is True and t["credit_balance"] == 1
 
-    def test_llm_invalid_twice_no_dirty_row(self, client, au, monkeypatch):
+    def test_accept_gate_zero_balance_402(self, client, au, good_llm):
+        """受理层积分预检闸（评审修R3/§8）：余额耗尽无自备 Key → POST 即 402，不建任务。"""
+        from conftest import seed_balance
+        uid = str(au["user_id"])
+        try:
+            seed_balance(uid, balance=0.0)
+            r = client.post("/api/course/goals", json={
+                "subject_name": self.MOD + "闸学科", "goal_text": "零余额受理层拦截断言"},
+                headers=_h(au["token"]))
+            assert r.status_code == 402, r.get_json()
+            body = r.get_json()
+            assert body["success"] is False
+            assert body.get("credits_insufficient") is True
+            assert "task_id" not in (body.get("data") or {})
+        finally:
+            seed_balance(uid, balance=1000.0)
+
+    def test_llm_invalid_retries_exhausted_no_dirty_row(self, client, au, monkeypatch):
         from services import course_service as cs
         calls = []
-        monkeypatch.setattr(cs, "_llm", lambda prompt, scene="": (calls.append(1), "垃圾输出")[1])
+        monkeypatch.setattr(cs, "_llm",
+                            lambda prompt, scene="", uid=None: (calls.append(1), "垃圾输出")[1])
         before = _goal_count(client, au)
-        r = client.post("/api/course/goals", json={"subject_name": self.SUBJ, "goal_text": "必然失败的目标啊"},
-                        headers=_h(au["token"]))
-        body = r.get_json()
-        assert body["success"] is False and body["error"]
-        assert len(calls) == 2
+        t = _gen(client, au, {"subject_name": self.SUBJ, "goal_text": "必然失败的目标啊"})
+        assert t["status"] == "error" and t["error"]
+        # 2026-11-17 用户裁定：首次+3 次重试全部用尽才报错（中间错误不抛界面）
+        assert len(calls) == cs.STRUCTURE_ATTEMPTS
         assert _goal_count(client, au) == before  # 失败不落库
 
     def test_subject_delete_guard(self, client, au, good_llm):

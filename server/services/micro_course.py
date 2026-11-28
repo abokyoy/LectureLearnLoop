@@ -34,8 +34,11 @@ MAX_SECTIONS = 8
 QUIZ_COUNT = 2               # 每个 quiz 页固定 2 题（闭环判分题量小而聚焦）
 MAX_BODY_LEN = 6000          # 单页正文上限（字符），超长判非法防模型跑飞
 MAX_TITLE_LEN = 60
-MAX_HTML_LEN = 12000         # 实验页 HTML 上限（字符）：控输出时长在超时预算内（二期评审 C1）；
+MAX_HTML_LEN = 12000         # 分步画布页/原理图/lab 页 HTML 上限（字符）：控输出时长在超时预算内（二期评审 C1）；
                              # 烟测实测 6.7k~8.9k 字/页生成 67~87s，留余量防贴边拒页
+MAX_INTERACTIVE_HTML_LEN = 20000  # 实验页 HTML 上限：2026-11-18 用户裁定放宽——互动页引入
+                             # 「预测→动手试→解释」三段教学结构后 12k/250 行装不下预测选项、
+                             # 误区反馈与迁移题；生成超时同步扩到 420s（routes_micro_course）
 NARRATION_MAX = 600          # 页级讲稿清洗后上限（约 2 分钟朗读；quiz/summary/interactive 用）
 MAX_CAPTION_LEN = 40         # 分步字幕上限（五期：画布页每步唯一页面文字）
 STEP_NARR_MAX = 160          # 分步讲稿单步上限（一句朗读单位，不再切句）
@@ -78,8 +81,10 @@ def build_outline_prompt(*, subject: str, point_name: str, core_desc: str,
 1. 共 {MIN_SECTIONS}~{MAX_SECTIONS} 页，顺序符合教学逻辑：先讲是什么、再讲为什么、举例、穿插随堂题、最后小结；
 2. 至少 1 个 quiz 页（若提供了错题记录，quiz 页的考查点必须优先对准这些错题暴露的薄弱处）；
 3. 必须恰好安排 1 页 interactive，放在最相关的讲解/例题之后——本页正文留待学生翻开时再生成，此刻只需定下实验主题与位置；
-4. 同时判断该知识点是否真适合动手探究，结果写入 interactive_worthy：适合=true（学生翻到即自动生成实验），
-   纯概念推演类不适合=false（页面保留，由学生主动点击才生成），并用 interactive_note 一句话说明理由；
+4. 同时判断该知识点是否真适合「改变原因、观察效果」的实验，结果写入 interactive_worthy：
+   机制类题材（传动/联动、结构拆解/剖面、参数响应、随机采样、供需/决策权衡）=true（学生翻到即自动生成实验），
+   纯概念推演、背定义记结论、或黑板曲线就能讲透的=false（页面保留，由学生主动点击才生成），
+   并用 interactive_note 一句话说明理由；
 5. 最后一页建议是 summary；同页内容聚焦，一个大纲节只承载一个教学目标；
 6. 每节 title 不超过 30 字，intent 用一句话写明本页要达成什么。
 
@@ -130,8 +135,9 @@ def build_error_outline_prompt(*, subject: str, point_name: str, core_desc: str,
 4. 恰好 1 页 quiz：2 道变式题，考查点对准这道题的错因根因（同考点、变化表述，不得照抄原题）；
 5. 恰好 1 页 interactive：把本题的关键动态过程（如参数变化、范围移动）做成学生可调参数的动手实验，
    放在相关讲解/例题之后——本页正文留待学生翻开时再生成，此刻只需定下实验主题与位置；
-   同时判断这道题是否真适合实验，结果写入 interactive_worthy（适合=true，学生翻到即自动生成；
-   纯文字推演类=false，页面保留由学生主动点击才生成），并用 interactive_note 一句话说明理由；
+   同时判断这道题是否真适合「改变原因、观察效果」的实验，结果写入 interactive_worthy
+   （机制类动态过程：传动/参数响应/采样/供需权衡=true，学生翻到即自动生成；
+   纯文字推演、背公式记步骤=false，页面保留由学生主动点击才生成），并用 interactive_note 一句话说明理由；
 6. 可选 1 页 summary 收尾。每节 title 不超过 30 字，intent 用一句话写明本页要达成什么。
 
 只返回一个 JSON 对象，不要任何其他文字：
@@ -223,7 +229,8 @@ def build_scene_prompt(*, subject: str, course_title: str, section: dict,
                '画面必须做出与之对应的可见变化（指过去/亮起来/动起来）；\n'
                'C. 面向曾在此处出错的学生，讲清本页目标；内容事实来源限讲课材料，禁止编造。\n\n'
                'canvas_html 分步舞台规则：\n' + _STEP_STAGE_RULES + '\n'
-               'canvas_html 硬性要求（实验页同源）：\n' + _HTML_HARD_RULES_CORE)
+               'canvas_html 硬性要求（与实验页同源）：\n' + _HTML_HARD_RULES_CORE +
+               '\n6. canvas_html 总长不超过 250 行。')
     elif st == "example":
         fmt = ('生成一页「讲解驱动画面」的 PPT 式分步推导课堂。返回 JSON 对象：'
                '{"title": "页标题", "canvas_html": "动画舞台（完整 HTML 文档）", '
@@ -234,7 +241,8 @@ def build_scene_prompt(*, subject: str, course_title: str, section: dict,
                'B. 每步 narration 像老师板书时开口讲的那句话，与画面变化严格对应；\n'
                'C. 例题与本页目标及知识点直接相关，优先改编材料中出现的真实题目。\n\n'
                'canvas_html 分步舞台规则：\n' + _STEP_STAGE_RULES + '\n'
-               'canvas_html 硬性要求（实验页同源）：\n' + _HTML_HARD_RULES_CORE)
+               'canvas_html 硬性要求（与实验页同源）：\n' + _HTML_HARD_RULES_CORE +
+               '\n6. canvas_html 总长不超过 250 行。')
     elif st == "quiz":
         # 二期断档升级：数组 → 对象（含 narration）；防漂移：不得再要求「只返回 JSON 数组」
         fmt = (f'出恰好 {QUIZ_COUNT} 道题让学生作答，以选择题为主，可含判断题/填空题；'
@@ -247,8 +255,11 @@ def build_scene_prompt(*, subject: str, course_title: str, section: dict,
     elif st == "interactive":
         fmt = ('生成一个可交互实验页。返回 JSON 对象：{"title": "页标题", '
                '"html": "完整 HTML 文档", "narration": "实验引导讲稿"}。html 硬性要求：\n'
-               + _HTML_HARD_RULES_CORE + '\n'
-               '6. narration 用口语讲清这个实验演示什么、建议学生调整什么、观察什么。')
+               + _HTML_HARD_RULES_CORE +
+               '\n6. 页面总长不超过 400 行（2 万字内）：先保教学三段结构完整，'
+               '装饰性动画可以砍，预测/反馈/迁移环节不能砍；\n'
+               '7. narration 用口语讲清这个实验演示什么、先猜什么、改什么、观察什么。\n\n'
+               + _INTERACTIVE_PEDAGOGY)
     else:  # summary
         fmt = ('返回 JSON 对象：{"title": "页标题", "body_md": "小结正文（Markdown，梳理本课要点，'
                '并给出下一步学习/练习建议）", "narration": "本页朗读讲稿"}；body_md 200~800 字。')
@@ -266,14 +277,18 @@ _STEP_STAGE_RULES = (
     '3. 长时间收不到消息保持当前状态不报错；禁止依赖任何外部资源（同下方硬性要求第 4 条）；\n'
     '4. DOM 引用纪律（2026-11-10 实弹崩溃轮，服务端 validate_scene_content 会硬拒违规页）：'
     'getElementById("x") / querySelector("#x") 里的 id 必须是本页 HTML 中已写死的 id 属性，'
-    '且只能写成纯字符串字面量——禁止 ' + "'r'+i" + ' 这类拼接、禁止用变量当 id；'
+    '且只能写成纯字符串字面量——禁止 ' + "'r'+i" + ' 这类拼接；'
+    '用变量当 id、或先定义接收 id 参数的助手函数再转取（如 function get(id){return '
+    'document.getElementById(id)} 再 get("box") 调用）——这些写法服务端闸门'
+    '虽可能放行，但实参一旦对不上 id 页面就现场崩，一样要禁止；'
+    '每个元素一律在调用行直接写死字面量；'
     '要操作一组元素就把它们全部逐个声明、逐个引用（或统一用 querySelectorAll 的类选择器）；'
     '取到元素后再用，任何取元素的地方都要先判空（var el=document.getElementById("a"); if(!el) return;）。')
 
 # 实验页/分步舞台共用的 html 硬性规则（单一文案防口径漂移，二期制定）
 _HTML_HARD_RULES_CORE = (
     '1. 完整 HTML5 文档，以 </html> 结尾；CSS/JS 全部内联（vanilla JS，无框架、'
-    '无任何外部 CDN/字体/图片引用），总长不超过 250 行；\n'
+    '无任何外部 CDN/字体/图片引用）；行数预算按页型单独声明；\n'
     '2. html 字段是 JSON 字符串：换行必须转义为 \\n，引号转义为 \\"，'
     '禁止输出代码围栏；\n'
     '3. 交互：学生可通过滑杆/按钮/动画改变条件并即时观察结果（可用 canvas/svg 绘图）；'
@@ -281,6 +296,29 @@ _HTML_HARD_RULES_CORE = (
     '4. 页面不得联网（禁 fetch/XMLHttpRequest/WebSocket），不用 localStorage/cookie；'
     '内联 SVG 的 xmlns 命名空间（www.w3.org）允许保留；\n'
     '5. 浅色背景、深色文字，宽度自适应 360~900px，高度由宿主自动调整；')
+
+# 实验页专用教学范式（2026-11-18 用户裁定方案 A：开源技能 teachable-figures 的
+# Predict→Try→Explain 范式本地化，源：skills/teachable-figures/SKILL.md §1/§3/§5/§6；
+# 只适用互动实验页，不进画布页——画布页是老师讲解驱动，无学生预测环节）
+_INTERACTIVE_PEDAGOGY = (
+    '教学结构（这不是几个滑杆的玩具箱，是学生「先猜→动手验→说得清」的第一手实验；'
+    '先按下面三段设计内容，再写 HTML）：\n'
+    'A1. 动笔前定三件事：学生该亲手验证的核心结论（锚句，来自本课材料）、'
+    '一个会被操作推翻的貌似合理的错误直觉（误区）、原因→效果的稳定规则（真相模型）；'
+    '画面运动、数值读数、对错反馈必须由同一真相模型驱动，禁止各说各话；\n'
+    'A2. 页面第一眼是预测：呈现情境+提问+2~4 个选项按钮；学生作答前，'
+    '画面与文字不得泄露答案（认知负荷纪律：预测阶段藏掉会报答案的读数）；\n'
+    'A3. 作答后立即反馈对错；选错且命中误区的，用一句话点破直觉与实际的差距，'
+    '再邀请用控件验证；选对的肯定并邀请换个条件再试一次；\n'
+    'A4. 2~4 个真正改变因果的控件（滑杆/按钮/拖拽），每次操作画面有可见变化+可读读数；'
+    '必须配重置按钮；不改变答案的纯装饰按钮禁止；学生一分钟内应有第一次发现；\n'
+    'A5. 操作环节之后给解释引导（一句「原因→效果」回扣锚句）和一道新条件下的迁移题'
+    '（请学生再预测一次，页面同处验证）；\n'
+    'A6. 用一句话标注模型边界（如「这是理想模型，真实齿轮有啮合损耗」），'
+    '演示参数与真实数值区分开；\n'
+    'A7. 若本知识点确实没有可操作的因果机制（纯概念/纯数据展示），'
+    '降级为「调参数看曲线变化」的交互图，narration 如实说这是演示不是实验，'
+    '不得为凑三段结构编造因果关系。')
 
 
 def _clean_narration(v, maxlen: int = NARRATION_MAX) -> str:
@@ -305,24 +343,46 @@ _QS_RE = re.compile(r"""querySelector(?:All)?\(\s*([^)]*)\)""")
 _QS_COMPLEX_RE = re.compile(r"[\s>.,:\[\]()|+~*]")
 
 
-def _canvas_dom_ref_check(canvas: str) -> None:
-    """画布舞台 DOM 引用闸：getElementById / querySelector('#id') 只允许
-    纯字面量且 id 已在 HTML 声明（带/不带引号属性都算）；拼接/变量形态
-    无法静态验证，直接拒。非法抛 ValueError（调用方置 error，不入缓存）。
+def _is_concat_form(arg: str) -> bool:
+    """拼接形态判定（2026-11-20 用户裁定闸门收缩）：以引号/反引号开头却非单一
+    字面量（'r'+i、"a"+b、`t${i}`），或变量后接字符串加号（i + 'x'）——静态可证
+    id 失控，即 2026-11-10 首帧崩溃事故真凶形态，仍拒。纯变量/函数参数/属性
+    访问（id、x、ids[k]）属间接引用：字面量实参代入后完全合法，静态无法证伪，
+    放行——由运行时与「失败可重做」兜底（G2 后坏产物不再永久回放，
+    「宁拒不误放」前提已变，实弹：glm-4.7 六呼全被助手函数形态误杀）。
+    空/纯空白实参不算拼接（评审 Nit-2：别给非拼接形态贴「拼接」标签）。"""
+    if not arg.strip():
+        return False
+    if arg.startswith("`"):
+        return "${" in arg
+    if arg.startswith(("'", '"')):
+        return not _JS_LIT_RE.match(arg)
+    return "+" in arg and ("'" in arg or '"' in arg or "`" in arg)
 
-    已知取舍（评审 Minor-2，2026-11-10）：「createElement 后动态赋 id 再取回」
-    这类合法写法会被误拒——宁可拒一张需重生成的页，不放一张首帧就崩、崩了
-    还会被「同知识点永远复用」当真产物永久回放的页（提示词纪律已明令逐个声明）。
-    方向性保守：只做「引用必须能静态对应到声明」，复杂选择器一律不参与判定。"""
+
+def _canvas_dom_ref_check(canvas: str) -> None:
+    """画布舞台 DOM 引用闸：getElementById / querySelector('#id') 的字面量形态
+    必须命中 HTML 已声明 id；拼接形态静态可证悬空，拒收。
+    间接引用（变量/函数参数取 id）**放行**（2026-11-20 用户裁定收缩：实弹
+    glm-4.7 六呼全被助手函数写法误杀，防线已变——坏产物不入库、终败有红✗可
+    重做，误杀的代价从「多生成一次」变成「整课永远出不了图」，权衡反转）。
+    非法抛 ValueError（调用方置 error，不入缓存）。
+
+    已知盲区（收缩后新增）：助手函数实参若本身是拼接（x='dot'+i 再 get(x)）
+    检不到——由投屏现场报错+重做兜底；治本方案=无头浏览器实测渲染闸（待建）。
+    方向性保守：只做「字面引用必须静态对应到声明」，复杂选择器一律不参与判定。"""
     ids = {(m.group(1) or m.group(2) or m.group(3) or "")
            for m in _ID_DECL_RE.finditer(canvas)}
     bad_lit, bad_dyn = [], []
     for m in _GEBI_RE.finditer(canvas):
-        sm = _JS_LIT_RE.match(m.group(1).strip())
-        if not sm:
-            bad_dyn.append(m.group(1).strip()[:24])
-        elif sm.group(2) not in ids:
-            bad_lit.append(sm.group(2))
+        arg = m.group(1).strip()
+        sm = _JS_LIT_RE.match(arg)
+        if sm:
+            if sm.group(2) not in ids:
+                bad_lit.append(sm.group(2))
+        elif _is_concat_form(arg):
+            bad_dyn.append(arg[:24])
+        # 其余=间接引用：2026-11-20 起放行（见 docstring 裁定）
     for m in _QS_RE.finditer(canvas):
         arg = m.group(1).strip()
         # 只管「引号紧跟 #」的 id 选择器（类/标签选择器不参评）
@@ -330,8 +390,9 @@ def _canvas_dom_ref_check(canvas: str) -> None:
             continue
         sm = _JS_LIT_RE.match(arg)
         if not sm:
-            bad_dyn.append(arg[:24])          # '#x'+i 拼接选择器同样会 null 崩
-            continue
+            if _is_concat_form(arg):
+                bad_dyn.append(arg[:24])      # '#x'+i 拼接选择器同属可证崩溃，仍拒
+            continue                          # 间接引用选择器同口径放行
         sel = sm.group(2)[1:]
         if _QS_COMPLEX_RE.search(sel):
             continue                          # 复杂选择器不静态判，避免误杀
@@ -342,7 +403,7 @@ def _canvas_dom_ref_check(canvas: str) -> None:
         if bad_lit:
             parts.append("引用未声明 id: " + ", ".join(sorted(set(bad_lit))[:6]))
         if bad_dyn:
-            parts.append("拼接/变量取 id: " + "; ".join(list(dict.fromkeys(bad_dyn))[:4]))
+            parts.append("拼接取 id: " + "; ".join(list(dict.fromkeys(bad_dyn))[:4]))
         raise ValueError("canvas_html DOM 引用不完整（" + "；".join(parts) + "）")
 
 
@@ -404,14 +465,18 @@ def external_ref_note(html: str) -> str | None:
     return "实验页引用了外部资源，离线可能不完整：" + "、".join(bad[:3])
 
 
-def validate_scene_content(scene_type: str, raw: str) -> dict | list:
+def validate_scene_content(scene_type: str, raw: str, html_cap: int | None = None) -> dict | list:
     """按页型解析+严格校验模型返回；非法抛 ValueError（调用方置 failed，不重发）。
 
     quiz 页返回 {"narration", "questions"} 对象（questions 用既有
     _validate_practice_questions 同口径校验）；interactive 页返回
     {"title", "html", "narration"}（html 只硬校验非空+长度，外链仅警告）；
     其余页型返回内容对象（均含 narration）。
-    """
+
+    html_cap：interactive 页长度闸门。默认保守 MAX_HTML_LEN=12000——
+    board_explainer 原理图/lab 页沿用（其超时预算 240s 不随实验页放宽，
+    提示词文案里的硬上限与实际闸门一致）；微课实验页生成链显式传
+    MAX_INTERACTIVE_HTML_LEN（2026-11-18 用户裁定，配套超时 420s）。"""
     if scene_type == "quiz":
         from routes_bridge import _validate_practice_questions
         obj = extract_json_object(raw)
@@ -469,11 +534,13 @@ def validate_scene_content(scene_type: str, raw: str) -> dict | list:
         return {"title": title, "body_md": _md(obj.get("body_md")), "narration": narration}
     if scene_type == "interactive":
         # 二期烟测实测约束：长度上限控超时风险；结构非法（截断 JSON）自然解析失败
+        # 2026-11-18 裁定：微课实验页链路由调用方传 html_cap=MAX_INTERACTIVE_HTML_LEN
+        cap = html_cap or MAX_HTML_LEN
         html = str(obj.get("html") or "").strip()
         if not html:
             raise ValueError("实验页 html 缺失")
-        if len(html) > MAX_HTML_LEN:
-            raise ValueError(f"实验页 html 超过 {MAX_HTML_LEN} 字")
+        if len(html) > cap:
+            raise ValueError(f"实验页 html 超过 {cap} 字")
         _html_js_syntax_check(html)  # 语法闸：SyntaxError 产物入库＝永久回放空白页（实弹轮 2026-11-12）
         return {"title": title, "html": html, "narration": narration}
     raise ValueError(f"未知页型：{scene_type!r}")
@@ -509,5 +576,7 @@ def estimate_credits(page_count: int) -> float:
 def estimate_scene_cost() -> float:
     """单页正文生成成本预估（七期：互动页按需生成同屏提示口径）。
     走 regenerate 链路只烧 1 次 LLM 调用，不含大纲调用——不得拿
-    estimate_credits(1) 冒充单页价（评审 N-1：会把提示抬高约一倍）。"""
-    return round(13000 / _token_ratio(), 1)
+    estimate_credits(1) 冒充单页价（评审 N-1：会把提示抬高约一倍）。
+    2026-11-18 实验页预算放宽到 2 万字：输出 token 粗估同步上调（含注入材料），
+    预估仅展示用，实际按 token 计量扣分。"""
+    return round(22000 / _token_ratio(), 1)

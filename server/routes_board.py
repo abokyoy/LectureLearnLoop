@@ -22,12 +22,15 @@ from pathlib import Path
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from auth import require_auth
+import credits_service as cr
 from config import VAULT_DIR
 from logger_module import debug_logger as log
 from services import board_export as BX
 from services import board_explainer as BE
+from services import board_glyphs as BG
 from services import board_lesson as BL
 from services import lecture_board as LB
+from services import lesson_assets as LA
 from services import mcp_bridge as MB
 from services import xz_device
 
@@ -47,6 +50,18 @@ def board_clear():
     return jsonify({"success": True, "data": LB.clear_board(g.user_id)})
 
 
+# ---------------------------------------------------------------- 汉字笔画数据（Sitor 借鉴轮 Phase 0）
+# 宿主页面 renderStage 前取标题字符笔画，经 simDoc 注入 window.__GLYPHS 供舞台逐笔
+# 写标题（舞台 iframe sandbox 无 same-origin，自身不可 fetch，只能宿主取数注入）。
+
+@board_bp.route("/api/board/glyphs", methods=["GET"])
+@require_auth
+def board_glyphs():
+    text = request.args.get("text", default="", type=str) or ""
+    return jsonify({"success": True,
+                    "data": {"glyphs": BG.get_glyphs(text[:40])}})
+
+
 # ---------------------------------------------------------------- 「AI老师讲」多入口指派（v0.2.8）
 # 入口按钮（错题行/知识点卡/判分结果）先 POST 记指派再跳黑板页；黑板页 GET 到指派
 # 后弹提示条并自动开课；老师首次 get_lesson_material 拿到注入指导语（一次性消费）。
@@ -61,6 +76,7 @@ def _assign_label(stem: str) -> str:
     return (s[:_ASSIGN_LABEL_MAX] + "…") if len(s) > _ASSIGN_LABEL_MAX else s
 
 
+
 @board_bp.route("/api/board/assign", methods=["POST"])
 @require_auth
 def board_assign():
@@ -69,7 +85,9 @@ def board_assign():
     {kind:'lesson', lesson_id}（整堂课时指派，目标导向课程轮）。
     error/kp/lesson 归属校验走素材唯一实现（错题 error_explain_pack / 知识点
     kp_teach_pack / 课时 LB.lesson_teach_pack），
-    查无此料即拒，不在指派层另开 SQL；text 无归属问题（文本来自本人页面操作）。"""
+    查无此料即拒，不在指派层另开 SQL；text 无归属问题（文本来自本人页面操作）。
+    body 可选 course_key：入口已有微课键时直接携带（G1b 实验预生成映射地基），
+    不传则按 kp/错题锚反查最新非忙微课，查不到不派。"""
     body = request.get_json(silent=True) or {}
     kind = str(body.get("kind") or "").strip().lower()
     if kind == "error":
@@ -86,12 +104,12 @@ def board_assign():
         if not pack:
             return jsonify({"success": False, "error": "没找到这道错题（或它不属于你）"})
         a = LB.set_assign(g.user_id, "error", eid, _assign_label(pack.get("stem") or ""))
-        # 融合轮 2026-11-09 用户裁定：指派时刻即自动开工本课原理图舞台（默认开，
-        # 后台线程不阻塞指派响应）；失败只静默留痕，讲课照常回落讲义卡链
+        # G2 课级统一资产（2026-11-19 用户裁定：起课全量自动生成）：规划+逐张
+        # 生成全在后台链，失败静默留痕，讲课照常回落讲义卡链
         try:
-            LB.auto_open_stage(str(g.user_id), "error", eid, a["label"])
+            LA.open_for_assign(str(g.user_id), "error", eid, a["label"])
         except Exception as e:  # noqa: BLE001
-            log.log_error("xz_board", "stage_auto", f"uid={g.user_id} err={e}")
+            log.log_error("xz_board", "asset_open", f"uid={g.user_id} err={e}")
         return jsonify({"success": True, "data": {"kind": "error", "label": a["label"]}})
     if kind == "kp":
         try:
@@ -107,30 +125,31 @@ def board_assign():
         if not pack:
             return jsonify({"success": False, "error": "没找到这个知识点（或它不属于你）"})
         a = LB.set_assign(g.user_id, "kp", kpid, _assign_label(pack["name"]))
-        try:   # 同上：kp 指派自动开工原理图舞台（同源重复指派在 auto_open_stage 内复用不重开）
-            LB.auto_open_stage(str(g.user_id), "kp", kpid, a["label"])
+        try:   # G2：kp 指派走统一资产链（同 key 已有资产行在 plan_and_open 内复用不重开）
+            LA.open_for_assign(str(g.user_id), "kp", kpid, a["label"])
         except Exception as e:  # noqa: BLE001
-            log.log_error("xz_board", "stage_auto", f"uid={g.user_id} err={e}")
+            log.log_error("xz_board", "asset_open", f"uid={g.user_id} err={e}")
         return jsonify({"success": True, "data": {"kind": "kp", "label": a["label"]}})
     if kind == "text":
         # 课文阅读「请老师讲课」：选中原文直接作题目（限 600 字防超长把指导语撑爆）；
         # id 存文本稳定哈希（md5 前 6 字节，跨进程/重启同源可去重；built-in hash 有随机盐不可用），
-        # 供 auto_open_stage/principle_cache 同源去重（同文再点复用图）
+        # 供统一资产链（LA.open_for_assign）同源去重：同文再点复用已有资产行
         text = str(body.get("text") or "").strip()
         if not text:
             return jsonify({"success": False, "error": "text 不能为空"})
         text = text[:600]
         tid = int.from_bytes(hashlib.md5(text.encode("utf-8")).digest()[:6], "big") or 1
         a = LB.set_assign(g.user_id, "text", tid, _assign_label(text), raw_text=text)
-        try:   # 同 error/kp：指派时刻自动开工原理图舞台，失败静默不影响指派
-            LB.auto_open_stage(str(g.user_id), "text", tid, a["label"], raw_text=text)
+        try:   # G2：框选文本也走统一资产链（旧实验缺失痛点一并解决：模型自行规划）
+            LA.open_for_assign(str(g.user_id), "text", tid, a["label"], raw_text=text)
         except Exception as e:  # noqa: BLE001
-            log.log_error("xz_board", "stage_auto", f"uid={g.user_id} err={e}")
+            log.log_error("xz_board", "asset_open", f"uid={g.user_id} err={e}")
         return jsonify({"success": True, "data": {"kind": "text", "label": a["label"]}})
     if kind == "lesson":
         # 目标导向课程「让 AI 老师讲课」：指派整堂课时，课文素材不随指派存
         # （长文），老师取料时现走 lesson_teach_pack 注入指导语。
-        # 故意不开原理图舞台：整篇课文非单概念图能表达，也省生成成本
+        # G2（2026-11-19 用户裁定）：课文课起课也全量自动准备视觉资产，
+        # 实验内容由大模型针对课文重新设计（旧「故意不开舞台」决策退役）
         try:
             lid = int(body.get("lesson_id"))
         except (TypeError, ValueError, OverflowError):
@@ -143,6 +162,10 @@ def board_assign():
         if not pack:
             return jsonify({"success": False, "error": "课文还没写成（或不存在/不属于你），先完成课文再请老师讲课"})
         a = LB.set_assign(g.user_id, "lesson", lid, _assign_label(pack["title"]))
+        try:
+            LA.open_for_assign(str(g.user_id), "lesson", lid, a["label"])
+        except Exception as e:  # noqa: BLE001
+            log.log_error("xz_board", "asset_open", f"uid={g.user_id} err={e}")
         return jsonify({"success": True, "data": {"kind": "lesson", "label": a["label"]}})
     return jsonify({"success": False, "error": "kind 只支持 error/kp/text/lesson"})
 
@@ -154,6 +177,107 @@ def board_assign_get():
     a = LB.get_assign(g.user_id)
     data = {"kind": a["kind"], "id": a["id"], "label": a["label"]} if a else None
     return jsonify({"success": True, "data": {"assign": data}})
+
+
+# ---------------------------------------------------------------- 课级统一资产（G2 2026-11-19）
+# 面板/课文页共用清单读口（只回状态不回 content，生成期 3s 轻轮询数据源）；
+# 投屏/重做/历史课文起工三个写口。content 读口复用既有用产物接口（投屏走
+# state.anim，展示走各页 iframe），此处不重复大体积下发。
+
+@board_bp.route("/api/lesson/assets", methods=["GET"])
+@require_auth
+def lesson_assets_list():
+    """本课资产清单：?key=<asset_key> 或 ?lid=<course_lessons.id>（课文页用）。"""
+    key = str(request.args.get("key") or "").strip()
+    lid = request.args.get("lid", type=int)
+    if not key and lid:
+        key = f"lesson:{lid}"
+    if not key:
+        return jsonify({"success": False, "error": "缺少资产键"})
+    try:  # 孤儿续产搭便车（2026-11-26 实弹）：重启掉线程的 planned/generating
+        LA.resume_stale(str(g.user_id), key)   # 行由轮询顺手接手，失败不拦读
+    except Exception:  # noqa: BLE001
+        pass
+    return jsonify({"success": True,
+                    "data": {"asset_key": key, "items": LA.list_view(str(g.user_id), key)}})
+
+
+@board_bp.route("/api/lesson/assets/detail", methods=["GET"])
+@require_auth
+def lesson_assets_detail():
+    """课文页只读卡片：整行含 content（面板轻轮询走 list_view 不含 content，
+    这里一次性给全，量小：一课≤3 张）；只回展示必需字段，material 不外泄。"""
+    key = str(request.args.get("key") or "").strip()
+    lid = request.args.get("lid", type=int)
+    if not key and lid:
+        key = f"lesson:{lid}"
+    if not key:
+        return jsonify({"success": False, "error": "缺少资产键"})
+    try:  # 课文页轮询同口续产（与 list 共用一套闸，重复触发白返）
+        LA.resume_stale(str(g.user_id), key)
+    except Exception:  # noqa: BLE001
+        pass
+    items = [{"id": x["id"], "kind": x["kind"], "aidx": x["aidx"], "title": x["title"],
+              "state": x["state"], "error": x["error"], "content": x["content"]}
+             for x in LA.rows(str(g.user_id), key)]
+    return jsonify({"success": True, "data": {"asset_key": key, "items": items}})
+
+
+@board_bp.route("/api/lesson/assets/refresh", methods=["POST"])
+@require_auth
+def lesson_assets_refresh():
+    """单张「重做」（只覆盖同一行资产，不新增）；deep=true 开思考深度重画。"""
+    body = request.get_json(silent=True) or {}
+    try:
+        aid = int(body.get("id"))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"success": False, "error": "id 非法"})
+    r = LA.refresh_one(str(g.user_id), aid, deep=bool(body.get("deep")))
+    if not r.get("started"):
+        msg = {"missing": "没找到这项资产（或它不属于你）",
+               "busy": "这项正在生成中，稍安勿躁"}.get(r.get("reason"), "暂时无法重做")
+        return jsonify({"success": False, "error": msg})
+    return jsonify({"success": True, "data": {"id": aid}})
+
+
+@board_bp.route("/api/lesson/assets/open", methods=["POST"])
+@require_auth
+def lesson_assets_open():
+    """历史课文页手动「生成本课资产」：已有行直接回清单，没有则起工。"""
+    body = request.get_json(silent=True) or {}
+    try:
+        lid = int(body.get("lid"))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"success": False, "error": "lid 非法"})
+    r = LA.open_for_assign(str(g.user_id), "lesson", lid, "")
+    # plan_and_open 的防抖走 reused 标志不带 reason——路由层归一成 reason 透给前端
+    # 如实播报（2026-11-26：课文页「点了没反应」修复配套，前端据此区分开轮/提示）；
+    # opening=后台规划在飞行未落地，前端继续「规划中」等行；reused/exists=行已在库直接出清单
+    reused = r.get("reused")
+    reason = r.get("reason") or ("opening" if reused == "opening" else
+                                 "reused" if reused else "")
+    return jsonify({"success": True,
+                    "data": {"started": bool(r.get("started")), "reason": reason,
+                             "items": LA.list_view(str(g.user_id), f"lesson:{lid}")}})
+
+
+@board_bp.route("/api/board/anim/project", methods=["POST"])
+@require_auth
+def board_anim_project():
+    """把一个 ready 原理图资产投屏进舞台（面板点卡片）；旧在飞产物由令牌自然丢弃。"""
+    body = request.get_json(silent=True) or {}
+    try:
+        aid = int(body.get("asset_id"))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"success": False, "error": "asset_id 非法"})
+    r = LB.project_asset(str(g.user_id), aid)
+    if not r.get("ok"):
+        msg = {"invalid": "这张图还没准备好（只有生成完成的原理图能投屏）"}.get(
+            r.get("reason"), "投屏失败")
+        return jsonify({"success": False, "error": msg})
+    # 评审 N-4：走 LB 公开出口 get_state（since_rev=0 必回全量快照，投屏后 rev≥1），
+    # 不再在路由层拼 LB._lock/_board/_snapshot 三个内部件（避免快照剔离/建板前置条件漂移时静默失效）
+    return jsonify({"success": True, "data": LB.get_state(str(g.user_id), 0)})
 
 
 # ---------------------------------------------------------------- 小智 MCP 接入配置（2026-11-05 设置页）
@@ -590,3 +714,142 @@ def board_explain_job(job_id):
     if j is None:
         return jsonify({"success": False, "error": "作业不存在或已过期"})
     return jsonify({"success": True, "data": {"job": j}})
+
+
+# ---------------------------------------------------------------- 框选快问（Sitor 借鉴轮 Phase 2）
+# 白板页框选局部（板书卡/字幕行/图卡/舞台）→ 前端结构化取料（文本 + 已水合原图
+# dataUrl，非像素截图：舞台 iframe sandbox 拍不到，且原图比截图更清晰）→ 本路由。
+# 有图走视觉链 call_llm_vision（用户视觉端点不扣分→系统 VL 扣分，同一计费链），
+# 视觉失败自动降级纯文本；无图直接文本链。只答短话，不动黑板状态。
+
+_QA_Q_MAX = 500            # 问题长度闸（超限截断，不拒）
+_QA_TEXTS_MAX = 12         # 框选文本条数上限（防整屏粘贴灌大 prompt）
+_QA_TEXT_MAX = 500         # 单条文本截断（前端只送 ≤300，此为后端防御闸：
+                           # 12×500=6000 才触总量闸，直连调用方灌文本也被拦）
+_QA_TEXT_TOTAL_MAX = 4000  # 文本总量闸
+_QA_IMG_MAX = 3            # 图片张数上限
+_QA_B64_MAX = 1_500_000    # 单张 base64 字符上限（约 1.1MB 原图，防超大图打爆请求）
+_QA_MIME_OK = {"image/png", "image/jpeg", "image/webp"}
+_QA_ANSWER_MAX = 400       # 回传答案截断（提示词限 180 字，此为保险闸）
+
+
+def _qa_build_prompt(q: str, texts: list, stage: dict) -> str:
+    """快问提示词：素材 + 问题 + 短答纪律。文本轨与视觉轨共用（视觉轨图在
+    images 参数里另走多模态消息，文本素材仍进本串）。"""
+    parts = ["你是学生身边的老师。学生在黑板上框选了正在讲的内容局部，"
+             "快速提了一个问题。只根据下面提供的素材回答；素材里没有"
+             "学生所问的内容时，诚实说「这块黑板上没讲到」并建议继续跟着"
+             "课程听，不要编造。用口语化中文，不超过 180 字，不需要复述素材。\n"]
+    if stage:
+        st = str(stage.get("title") or "")[:60]
+        sc = str(stage.get("caption") or "")[:80]
+        if st or sc:
+            parts.append(f"【舞台进行中】标题：{st or '（无）'}；当前步：{sc or '（无）'}\n")
+    if texts:
+        parts.append("【框选到的文字】\n" + "\n".join(texts) + "\n")
+    else:
+        parts.append("【框选到的文字】（无文字，可能只框到了图）\n")
+    parts.append(f"【学生的问题】{q}\n回答：")
+    return "".join(parts)
+
+
+@board_bp.route("/api/board/quick_ask", methods=["POST"])
+@require_auth
+def board_quick_ask():
+    """黑板框选快问：{q, texts, images, stage} → {answer}。同步短调用（timeout 60），
+    不进黑板 rev 状态机、不写任何课级数据。"""
+    body = request.get_json(silent=True) or {}
+    q = str(body.get("q") or "").strip()[:_QA_Q_MAX]
+    if not q:
+        return jsonify({"success": False, "error": "问题不能为空"})
+    raw_texts = body.get("texts") if isinstance(body.get("texts"), list) else []
+    texts = []
+    for t in raw_texts[:_QA_TEXTS_MAX]:
+        s = re.sub(r"\s+", " ", str(t or "")).strip()[:_QA_TEXT_MAX]
+        if s:
+            texts.append(s)
+    texts = texts[:_QA_TEXTS_MAX]
+    total = sum(len(t) for t in texts)
+    if total > _QA_TEXT_TOTAL_MAX:
+        return jsonify({"success": False, "error": "框选内容太多，请缩小选区"})
+    raw_imgs = body.get("images") if isinstance(body.get("images"), list) else []
+    imgs = []
+    for im in raw_imgs[:_QA_IMG_MAX]:   # 只收白名单 mime + 限长的合法 b64，垃圾项静默丢
+        if not isinstance(im, dict):
+            continue
+        mime = str(im.get("mime") or "")
+        b64 = str(im.get("b64") or "")
+        if mime in _QA_MIME_OK and 0 < len(b64) <= _QA_B64_MAX:
+            imgs.append({"mime": mime, "b64": b64})
+    stage = body.get("stage") if isinstance(body.get("stage"), dict) else {}
+    prompt = _qa_build_prompt(q, texts, stage)
+    uid = str(g.user_id)
+    scene = "黑板框选快问"
+    answer = None
+    used_vision = False
+    if imgs:
+        try:
+            from llm_provider_factory import call_llm_vision  # 延迟导入避免启动环（同 _call_vision 约定）
+            answer = call_llm_vision(uid, prompt, imgs, scene=scene)
+            used_vision = True
+        except cr.InsufficientCreditsError as e:
+            # 积分不足是业务拦截，不降级（降级文本轨同样要扣分，不能绕闸）
+            return jsonify({"success": False, "error": str(e),
+                            "credits_insufficient": True,
+                            "credit_balance": e.balance}), 402
+        except Exception as e:  # noqa: BLE001 视觉失败降级纯文本轨（同考卷看图出题先例）
+            log.log_error("xz_board", "quick_ask_vision_fallback", f"uid={uid} err={e}")
+            answer = None
+    if answer is None:
+        try:
+            from llm_provider_factory import call_llm_for_user
+            answer = call_llm_for_user(uid, prompt, scene=scene, timeout=60,
+                                       thinking="off")
+        except cr.InsufficientCreditsError as e:
+            return jsonify({"success": False, "error": str(e),
+                            "credits_insufficient": True,
+                            "credit_balance": e.balance}), 402
+        except Exception as e:  # noqa: BLE001 不透传内部异常原文（同 bridge P3 纪律）
+            log.log_error("xz_board", "quick_ask", f"uid={uid} err={e}")
+            return jsonify({"success": False, "error": "暂时答不上来，稍后再试"})
+    if not answer or str(answer).startswith("LLM调用失败"):
+        log.log_error("xz_board", "quick_ask_llm_fail", f"uid={uid} ans={str(answer)[:120]}")
+        return jsonify({"success": False, "error": "暂时答不上来，稍后再试"})
+    answer = str(answer).strip()[:_QA_ANSWER_MAX]
+    log.log("xz_board", "quick_ask", "success",
+            {"uid": uid, "vision": used_vision, "n_texts": len(texts),
+             "n_imgs": len(imgs), "ans_len": len(answer)})
+    return jsonify({"success": True, "data": {"answer": answer,
+                                              "used_vision": used_vision}})
+
+
+# ---------------------------------------------------------------- 检查点作答判分（Sitor 借鉴轮 Phase 3）
+# 题卡在宿主层渲染（快照里只有题/选项，无 answer），学生点选项走本路由；
+# 判分权威全在服务端（LB.checkpoint_answer），前端拿到 correct+answer 后
+# 高亮反馈并 postMessage mc-branch 让舞台画对应分支板书。
+
+_CK_REASON_MSG = {          # reason → 学生可读拒因（不外泄内部结构）
+    "notready": "舞台还没就绪，稍后再答",
+    "range": "这道题已经不在台上了",
+    "nock": "这一步没有检查点题目",
+    "answered": "这道检查点已经答过了",
+    "choice": "选项非法",
+}
+
+
+@board_bp.route("/api/board/checkpoint", methods=["POST"])
+@require_auth
+def board_checkpoint():
+    """检查点作答：{step, choice} → {correct, answer}（答后才下发正确索引）。"""
+    body = request.get_json(silent=True) or {}
+    step, choice = body.get("step"), body.get("choice")
+    if isinstance(step, bool) or not isinstance(step, int):
+        return jsonify({"success": False, "error": "step 要是整数"})
+    if isinstance(choice, bool) or not isinstance(choice, int):
+        return jsonify({"success": False, "error": "choice 要是整数"})
+    r = LB.checkpoint_answer(str(g.user_id), step, choice)
+    if not r.get("ok"):
+        return jsonify({"success": False,
+                        "error": _CK_REASON_MSG.get(r.get("reason"), "作答失败")})
+    return jsonify({"success": True,
+                    "data": {"correct": r["correct"], "answer": r["answer"]}})

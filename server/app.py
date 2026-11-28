@@ -26,6 +26,7 @@ from logger_module import debug_logger
 from routes_bridge import bridge_bp
 from routes_board import board_bp
 from routes_courses import courses_bp  # 2026-11-11：目标导向学习（体系化课程）
+from routes_materials import materials_bp  # 2026-11-17：资料库（material×goal 学习增强 M1）
 from routes_credits import credits_bp
 from routes_admin import admin_bp
 from routes_knowledge import kb_bp
@@ -62,6 +63,14 @@ def create_app() -> Flask:
     # 微课生成启动恢复：上次进程中断时 generating 页置 failed、课程归位（2026-10-30 S1）
     from routes_micro_course import init_micro_course_recovery
     init_micro_course_recovery(db_manager.get_connection)
+    # 资料转换启动恢复：遗留 pending 置 failed 可重试（2026-11-17 资料库 M1，同 import_service 语义）
+    from services import material_service as _mats
+    _mats.recover_on_startup(db_manager.get_connection)
+    # kms 单例 eager 预热（2026-11-17 死锁事故）：懒初始化会让首批线上请求触发
+    # 全量 schema DDL，与跨 LLM 持锁的课程事务互等成死锁；预热后 DDL 全部
+    # 在接受流量前完成，get_kms 退化为纯单例读取
+    from routes_knowledge import get_kms
+    get_kms()
 
     # 积分功能：请求入口清理上一请求的计费上下文（worker 线程复用，防缓存命中路径串读旧 billing）
     import credits_service as _credits
@@ -93,6 +102,7 @@ def create_app() -> Flask:
     app.register_blueprint(mc_bp)  # 2026-10-30 S1：知识点→微课两阶段生成
     app.register_blueprint(board_bp)  # 2026-11-04：小智云端讲师黑板（状态轮询/擦黑板）
     app.register_blueprint(courses_bp)  # 2026-11-11：目标导向学习（学习目标→体系化课程）
+    app.register_blueprint(materials_bp)  # 2026-11-17：资料库（上传转文字，目标驱动学习的资料源）
 
     @app.route("/api/health", methods=["GET"])
     def health():

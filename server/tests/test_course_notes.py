@@ -64,6 +64,8 @@ def client():
 def au(client):
     r = client.post("/api/auth/register", json={"username": U, "password": PW})
     assert r.status_code == 200, r.get_json()
+    from conftest import seed_balance
+    seed_balance(r.get_json()["data"]["user_id"])  # 受理层积分预检闸需余额>0
     return r.get_json()["data"]
 
 
@@ -113,9 +115,10 @@ def _cleanup():
 def llm():
     from services import course_service as cs
     import similarity_matcher as sm
+    from services import lesson_assets as LA
     FOLLOW["capture"].clear()
 
-    def fake(prompt, scene=""):
+    def fake(prompt, scene="", uid=None):
         FOLLOW["capture"].append((scene, prompt))
         if scene == "生成课程结构":
             return _mods()
@@ -131,17 +134,21 @@ def llm():
     m = pytest.MonkeyPatch()
     m.setattr(cs, "_llm", fake)
     m.setattr(sm, "rank_matches", lambda **kw: [])
+    # G2 钉死保护：/api/board/assign 已接统一资产链（open_for_assign 会起后台
+    # 真外呼），本模块只测笔记/指派生命周期，不测资产链——noop 防意外烧分
+    m.setattr(LA, "open_for_assign",
+              lambda *a, **k: {"started": False, "reason": "test"})
     yield m
     m.undo()
 
 
 def _mk_lesson(client, au):
-    """建目标取第一篇课文 id。"""
+    """建目标取第一篇课文 id（R10 异步契约：提交→轮询 done）。"""
+    from conftest import gen_goal
     subj = "笔记学科" + uuid.uuid4().hex[:6]
-    r = client.post("/api/course/goals", json={"subject_name": subj, "goal_text": "断言追问笔记树流程"},
-                    headers=_h(au["token"]))
-    assert r.status_code == 200, r.get_json()
-    return r.get_json()["data"]["modules"][0]["lessons"][0]["id"]
+    d = gen_goal(client, _h(au["token"]),
+                 {"subject_name": subj, "goal_text": "断言追问笔记树流程"})
+    return d["modules"][0]["lessons"][0]["id"]
 
 
 def _db_pack(lid, kind):
@@ -274,7 +281,7 @@ class TestNotesBasics:
         import credits_service as cr
         from services import course_service as cs
 
-        def boom(prompt, scene=""):
+        def boom(prompt, scene="", uid=None):
             if scene == "课文追问讲解":
                 raise cr.InsufficientCreditsError(2.5)
             FOLLOW["capture"].append((scene, prompt))
@@ -479,6 +486,9 @@ class TestAssignLesson:
         assert text.startswith("📌网页指定讲解"), text[:60]
         assert "梯度下降" in text and "这堂课" in text  # 课文全文现取注入
         assert "总览图定场" in text and "讲课节奏" in text  # 锚图提前+节奏纪律（2026-11-18 实弹「开局干讲两分钟」修法）
+        # 幕布舞台纪律（2026-11-24 验收三轮：lesson 型指导语缺 kp/error 型都有的
+        # 舞台段，起课排好的原理图整课没人投——「边说边画」能力必须递到老师嘴边）
+        assert "舞台优先" in text and "board_show_asset" in text
         assert "续讲" not in text  # 首次取料不叠续讲定式（双份指令防，同 kp 口径）
         assert LB.get_assign(au["user_id"]) is None  # 一次性消费
         with LB._lock:

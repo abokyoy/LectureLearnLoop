@@ -171,6 +171,33 @@ def build_prompt(snap: dict, assign_label: str = "") -> str:
 
 
 # ---------------------------------------------------------------- 生成
+# 逐笔书写纪律（Sitor 借鉴轮 Phase 0 2026-11-23，用户裁定：白板要有「正在写」的
+# 临场感，不是整块闪现）。写法刻意选零行预算压力方案：pathLength=1 + 共享类 +
+# CSS transition，收步时 querySelectorAll 批量置 strokeDashoffset=0——类选择器批量
+# 操作是 _STEP_STAGE_RULES 第4条明文允许的写法，不碰 DOM 引用闸门（该纪律只进
+# 原理图链，微课 explain 共享常量不动：单链实弹验证效果后再评估扩面）。
+_STROKE_ANIM_RULE = (
+    "7. 逐笔书写纪律（画面是被「画」出来的，不是闪现的）：本步新出现的每条 "
+    "<path>/<line> 一律带 pathLength=\"1\" 和同一个类（如 class=\"dr s2\"），CSS 写 "
+    ".dr{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .9s ease-out}；"
+    "收到第 i 步时用 document.querySelectorAll('.s2').forEach(function(e){e.style.strokeDashoffset=0}) "
+    "这类批量写法把本步的笔画逐条显现（用 transitionDelay 每条错开 100~200ms 模拟运笔），"
+    "文字/标注用 opacity 淡入；禁止图形整块瞬间显示（display:none 直接切 block 不算绘出）；"
+    "笔画总数少而精（≤40 笔），该显现的才显现，之前的步保持已画状态不回退。")
+
+# 标题逐笔书写纪律（同轮 Phase 0）：宿主（teacher_board.html / learn_goals.html）用
+# tb_glyphs.js 把笔画数据+__hw 渲染器注入舞台 srcdoc（sandbox 无 same-origin，
+# iframe 内不可 fetch，只能宿主注入）；消费契约与 tb_glyphs.js 头注同口径，
+# 改一边必改另一边。
+_GLYPH_TITLE_RULE = (
+    "8. 标题逐笔书写（像老师写黑板字一样把主标题一笔一笔写出来，不是整行闪现）："
+    "宿主已向舞台注入 window.__hw(el, ch, delaySec) 逐笔渲染器；主标题每个字放进一个 "
+    "class=\"tl\" 的空容器（先定好字号与占位），再批量书写："
+    "var T='标题原文';document.querySelectorAll('.tl').forEach(function(el,k){"
+    "if(!window.__hw||!__hw(el,T[k],k*0.5))el.textContent=T[k]});"
+    "T 必须与 title 字段逐字一致（容器数=字数）；__hw 返回 false 时才降级为普通文字。")
+
+
 def build_stage_prompt(*, label: str, material: str, subject: str = "通用") -> str:
     """原理图方法论 → 分步动画舞台画布契约（融合轮 2026-11-09 用户裁定）。
 
@@ -184,11 +211,13 @@ def build_stage_prompt(*, label: str, material: str, subject: str = "通用") ->
 
 【画面纪律】（源自 html-explainer 方法论：模型不生成像素，而是写画面代码交给浏览器渲染——文字必须永远清晰、可复现）
 1. 一场景一焦点：把原理拆成 5~8 步逐步展开，每步只有一个视觉主角，配角不加高亮；
-2. 所有颜色定义为 CSS 变量（:root）再引用：明亮清爽的教学配色（浅色底、一个主色、一个强调色），禁止色值散落；
+2. 所有颜色定义为 CSS 变量（:root）再引用：明亮清爽的教学配色（浅色底、一个主色、一个强调色），禁止色值散落；口播/字幕里提到的颜色必须与画面上该元素的真实颜色一致，画面里没有的颜色词绝不出口（指元素优先用形状/位置/名称）；
 3. 只用系统字体栈：-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif；
 4. 术语与给定素材严格一致：图上的点名（如「点A」）、概念名词（如「中位线」）直接沿用素材原文，不生造名词；
 5. 只依据给定素材讲解，不得虚构事实；核心公式/结论必须作为清晰文字出现在画面上（可用 Unicode 符号，不许用外链公式渲染器）；
 6. 禁止大段文字！每步只配一句字幕（≤40字）与一句口播讲解（30~120字，像老师开口讲课，不得出现 $、反斜杠命令等读不出的符号），靠图形/动画/高亮讲透概念。
+{_STROKE_ANIM_RULE}
+{_GLYPH_TITLE_RULE}
 
 【输出格式】只返回一个 JSON 对象，不要任何解释或代码围栏：
 {{"title": "不超过20字的原理图标题", "canvas_html": "动画舞台（完整 HTML 文档）", "steps": [{{"caption": "一句话字幕", "narration": "一步讲解口播"}}]}}，steps 共 5~8 步；第 i 步的 narration 就是老师那句口播，canvas_html 收到第 i 步消息时画面必须做出与之对应的可见变化（指过去/亮起来/动起来）；可额外加学生可玩的悬停标注/参数滑杆（不得干扰分步主线）。
@@ -198,7 +227,50 @@ canvas_html 分步舞台规则：
 
 canvas_html 硬性要求：
 {MC._HTML_HARD_RULES_CORE}
+6. canvas_html 总长不超过 250 行。
 写 canvas_html 务必紧凑：不写注释、不留多余空行，总篇幅控制在 9000 字以内（硬上限 {MC.MAX_HTML_LEN} 字，超长整页作废）。
+
+【课程素材】
+{material[:_MAT_TOTAL_MAX]}
+"""
+
+
+def build_ops_prompt(*, label: str, material: str, subject: str = "通用") -> str:
+    """ops 剧本提示词（Sitor 借鉴轮 Phase 1，用户裁定：生成从「审整页 HTML」改「审纯数据剧本」）。
+
+    输出形状与校验契约见 board_ops.validate（改一边必改另一边）：本提示词的字段/
+    范围/上限描述必须与服务端闸一致，否则模型按提示写却被闸拒只会白烧重试。
+    不要求任何 HTML/JS——渲染器是 tb_ops.js 固定实现，逐笔动画/标题书写由它保证。
+    """
+    return f"""你是学习软件的「板书剧本」编写高手。请为课程主题「{label}」（学科：{subject}）写一份分步板书剧本：画面由一串原子绘画动作（ops）组成，老师逐边讲、板书逐边画，像真老师在黑板上一笔一笔写出来。
+
+【剧本契约】只输出一个 JSON 对象，不要任何解释或代码围栏：
+{{"title": "不超过20字的板书标题",
+ "steps": [{{"caption": "一句话字幕（≤40字）", "narration": "一步口播讲解（30~120字，像老师开口讲课，不得出现 $、反斜杠命令等读不出的符号）",
+   "checkpoint": {{"question": "考察概念的单选题（可省）", "options": ["选项2~4个，每个≤30字"], "answer": 正确选项索引,
+     "right_ops": [{{"id": "分支动作id", "op": "动作类型", "data": {{动作参数}}}}],
+     "wrong_ops": [同上]}}}},
+ "ops": [{{"id": "动作编号", "step": 归属步号, "op": "动作类型", "data": {{动作参数}}}}]}}
+
+【动作类型与参数】（坐标空间：x 0~1000，y 0~600，y 向下为正）：
+- text: {{"x":中心x, "y":中心y, "t":"文字≤40字", "size":10~72可省, "c":"#hex可省"}} 写一个文字标注；
+- math: {{"x", "y", "t": "如 L = BC/2", "size"可省}} 写一个公式（用 Unicode 符号，禁外链渲染器）；
+- line: {{"x1","y1","x2","y2", "w":1~12可省, "arrow":0|1|2|3(1起点箭头 2终点箭头 3双), "c"可省}} 画线段/数轴/箭头；
+- path: {{"d": "仅 M L C Q Z 与大数字串（禁 A H V S T）", "w", "c", "fill":"none或#hex"可省}} 画曲线/多边形；
+- ellipse: {{"cx","cy","rx","ry", "w", "c", "fill"可省}} 画圆/椭圆；
+- erase: {{"ids": ["已画动作的id"]}} 擦掉指定动作（只能引用本步或更早步、列表中已出现的 id）。
+
+【剧本纪律】
+1. steps 共 5~8 步；每个 op 的 step 在 0~步数-1 内；第 0 步是总览开局（画出主角图形），每步相对上一步有可见新变化；
+2. id 规则：字母开头、只含字母数字下划线、≤16 位、全局唯一；每步新增 2~8 个动作，全剧总动作数 ≤80；
+3. 强调手段就地把旧内容换笔色：先 erase 再重画同一图形（用 c 指定强调色）；文字标注用 text/math 落在图形旁，不要叠在图形上；
+4. 一焦点一主角：同屏文字总数 ≤14 条，每步只讲一个概念；坐标布局先想好再写（图形居中偏左，标注走右侧/下方留白），禁止元素重叠成一团；
+5. 颜色克制：主色交给渲染器默认，只在强调时用 c（如 "#c2410c"），全剧至多 3 种自定义色；
+6. 标题不要用 ops 画——渲染器会自动把 title 逐笔写在顶部，你只需给好 title 字段；
+7. 术语与给定素材严格一致，只依据素材讲解不得虚构；核心公式/结论必须作为 math/text 动作出现在画面上；
+8. 第 i 步的 narration 就是老师那句口播，该步的 ops 必须把那句口播讲的内容画出来（声画同源）。
+9. 颜色口径硬纪律：口播/字幕里说出的每一个颜色词（红/黄/蓝/绿…），必须与该元素在画面上的真实笔色一致——写了 c 的动作才是那个颜色，没写 c 的动作是默认深墨（黑墨水）笔色，别叫成其它颜色；画面里没有的颜色词绝不出口，指元素优先用形状/位置/名称（「这条箭头」「左边的圆」）。
+10. checkpoint（检查点分叉，可省）：在关键步插入单道选择题考考学生，学生答对/答错后画面自动补一段板书。纪律：全剧最多 3 个 checkpoint；只考本步刚讲的核心概念，题面≤60字，答案必须能从板上画面推出；right_ops 是答对后补画的总结/对钩标记，wrong_ops 是答错后补写的纠错提示（如把易错点重写成正确形式），每侧 ≤10 个动作、类型同主线但禁用 erase、不要 step 字段（自动归本 checkpoint）；分支 id 也与主线全局唯一不撞；answer 是正确选项的 0 起索引，它只在后台判分，绝不把答案写进任何画在屏上的动作里。
 
 【课程素材】
 {material[:_MAT_TOTAL_MAX]}
@@ -451,7 +523,11 @@ def build_lesson_prompt(ctx: dict, kind: str) -> str:
 
 
 def start_for_lesson(uid: str, ctx: dict, kind: str, refresh: bool = False) -> dict:
-    """开一单课文级原理图/交互实验（课文页展示位点击即调）。
+    """[deprecated · G2 2026-11-19] 课级产物链已收敛到 lesson_assets（起课统一自动生成），
+    HTTP 入口 `/api/course/lessons/<lid>/visual[/<kind>]` 已关闭；本函数暂保留供旧单测直调，
+    下版随旧链一并删除，勿再接新调用。
+
+    开一单课文级原理图/交互实验（课文页展示位点击即调）。
 
     与 start() 同纪律：库有 done 产物→秒回 reused="cache"（零成本）；
     同槽位（uid+lid+kind）在飞→复用防双击双扣分；refresh→开思考深度重画。

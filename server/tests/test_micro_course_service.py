@@ -481,9 +481,9 @@ class TestCanvasStepsFifthPeriod(unittest.TestCase):
 class TestCanvasDomRefGate(unittest.TestCase):
     """2026-11-10 实弹：qwen36 生成的原理动画首帧即崩
     （getElementById('r'+(i||'')) 拼出悬空 id → null.classList TypeError）。
-    闸门口径：canvas_html 里 getElementById 只允许纯字面量且 id 已声明（带/不带
-    引号属性都算声明）；拼接/变量形态取 id 直接拒（无法静态验证 = 崩溃高发区）；
-    querySelector('#id') 同检，类选择器不误杀。"""
+    闸门口径（2026-11-20 用户裁定收缩）：字面量取 id 必须已声明，拼接形态
+    （静态可证失控）仍拒；纯变量/助手函数间接引用**放行**（实弹 glm-4.7 六呼
+    全被误杀，G2 后坏产物不入库、可重做，宁拒前提崩塌）；querySelector 同口径。"""
 
     def _canvas(self, body_html, js):
         return ("<!DOCTYPE html><html><body>" + body_html +
@@ -506,12 +506,30 @@ class TestCanvasDomRefGate(unittest.TestCase):
             MC.validate_scene_content("explain", json.dumps(o, ensure_ascii=False))
         self.assertIn("ghost", str(cm.exception))
 
-    def test_variable_id_rejected(self):
+    def test_variable_id_passes(self):
+        # 2026-11-20 收缩：纯变量/助手函数间接引用不再误杀（实弹 glm-4.7 六呼
+        # 全因这形态被拒；字面量实参代入后完全合法，运行时+重做兜底）
         canvas = self._canvas('<div id="a1"></div>',
                               "var k='a1';document.getElementById(k).classList.add('x');")
+        MC.validate_scene_content(
+            "explain", json.dumps(_canvas_steps(canvas=canvas), ensure_ascii=False))
+
+    def test_helper_function_id_passes(self):
+        # glm 系模型标志性写法：接收 id 参数的助手函数（本轮误杀主犯形态，放行）
+        canvas = self._canvas('<div id="box"></div>',
+                              "function get(id){return document.getElementById(id);}"  # noqa: E741
+                              "get('box').textContent='v';")
+        MC.validate_scene_content(
+            "explain", json.dumps(_canvas_steps(canvas=canvas), ensure_ascii=False))
+
+    def test_template_literal_concat_rejected(self):
+        # 模板字符串拼 id 与 'r'+i 同属静态可证失控，仍拒
+        canvas = self._canvas('<div id="r1"></div>',
+                              "document.getElementById(`r${i}`).classList.add('x');")
         o = _canvas_steps(canvas=canvas)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as cm:
             MC.validate_scene_content("explain", json.dumps(o, ensure_ascii=False))
+        self.assertIn("拼接取 id", str(cm.exception))
 
     def test_unquoted_id_declared_passes(self):
         # 今晚产物里 id=valBox 不带引号是合法声明，不得误杀
@@ -543,7 +561,7 @@ class TestCanvasDomRefGate(unittest.TestCase):
         o = _canvas_steps(canvas=canvas)
         with self.assertRaises(ValueError) as cm:
             MC.validate_scene_content("explain", json.dumps(o, ensure_ascii=False))
-        self.assertIn("拼接/变量取 id", str(cm.exception))
+        self.assertIn("拼接取 id", str(cm.exception))
 
     def test_query_selector_complex_and_class_not_killed(self):
         # 复杂选择器/类选择器一律不参与判定（静态判不准 ≠ 非法，不得误杀付费页）
@@ -600,6 +618,71 @@ class TestFifthPeriodPrompts(unittest.TestCase):
         self.assertEqual(list(inspect.signature(MC.estimate_credits).parameters), ["page_count"])
         for gone in ("build_widget_prompt", "validate_widget_html"):
             self.assertFalse(hasattr(MC, gone), f"四期 A2 链路未退役：{gone}")
+
+
+class TestInteractivePedagogyRound(unittest.TestCase):
+    """2026-11-18 用户裁定方案 A（teachable-figures 范式入微课实验页）：
+    实验页从「几个滑杆」升级为「先猜→动手验→说得清」三段结构；
+    预算放宽只覆盖微课实验页链路（提示词 400 行 + 闸门 2 万字 + 超时 420s），
+    画布页/原理图/lab 页既有预算一分不让（单一文案拆行数的回归钉）。"""
+
+    def _sp(self, st):
+        return MC.build_scene_prompt(subject="s", course_title="c",
+                                     section={"title": "t", "scene_type": st, "intent": "i"},
+                                     point_name="p", core_desc="", outline_brief="x",
+                                     notes_material="", errors_material="")
+
+    def test_interactive_prompt_carries_pedagogy(self):
+        p = self._sp("interactive")
+        self.assertIn(MC._INTERACTIVE_PEDAGOGY, p)  # 范式单文案整块注入
+        for needle in ("预测", "误区", "迁移题", "真相模型", "重置", "不得泄露答案"):
+            self.assertIn(needle, p)
+        self.assertIn("400 行", p)                    # 实验页专属行数预算
+        self.assertNotIn("250 行", p)                 # 画布预算不得渗进实验页（互斥钉）
+
+    def test_canvas_budget_still_declared_per_page_type(self):
+        # CORE 拆出行数后，explain/example 实验页各自补了自己的预算句——两页型都钉住
+        for st in ("explain", "example"):
+            self.assertIn("250 行", self._sp(st), st)
+
+    def test_html_cap_gate_both_directions(self):
+        # 默认闸保守 12000（explainer 原理图/lab 链沿用不变）；微课链显式传 2 万
+        mid = json.dumps({"title": "t", "html": "<p>" + "x" * 13000,
+                          "narration": "讲稿"}, ensure_ascii=False)
+        with self.assertRaises(ValueError):
+            MC.validate_scene_content("interactive", mid)
+        with self.assertRaises(ValueError):
+            MC.validate_scene_content("interactive", mid,
+                                      html_cap=MC.MAX_HTML_LEN)
+        out = MC.validate_scene_content("interactive", mid,
+                                        html_cap=MC.MAX_INTERACTIVE_HTML_LEN)
+        self.assertGreater(len(out["html"]), MC.MAX_HTML_LEN)
+        self.assertEqual(MC.MAX_INTERACTIVE_HTML_LEN, 20000)
+
+    def test_outline_worthy_criteria_is_mechanism_based(self):
+        # 判据升级：从「适合动手探究」到「改变原因、观察效果」的机制类清单
+        p = MC.build_outline_prompt(subject="s", point_name="p", core_desc="c",
+                                    mastery_view="5/10", notes_material="",
+                                    errors_material="")
+        self.assertIn("改变原因", p)
+        self.assertIn("机制类", p)
+        e = MC.build_error_outline_prompt(subject="s", point_name="p", core_desc="c",
+                                          mastery_view="5/10", error_material="题目全文")
+        self.assertIn("改变原因", e)
+        self.assertIn("机制类", e)
+
+    def test_scene_unit_cost_tracks_relaxed_budget(self):
+        # 同屏积分提示诚实化：实验页预算放宽后粗估随输出量上调（约 2.2 万 token）
+        ratio = MC._token_ratio()
+        self.assertAlmostEqual(MC.estimate_scene_cost(), round(22000 / ratio, 1), places=1)
+
+    def test_route_timeout_and_cap_wired(self):
+        # 生成链接线钉：interactive 超时 420 与放宽闸同在 routes 层（防只改常量不改链路）
+        import inspect
+        import routes_micro_course as RM
+        src = inspect.getsource(RM)
+        self.assertIn("420 if stype == \"interactive\"", src)
+        self.assertIn("html_cap=MC.MAX_INTERACTIVE_HTML_LEN", src)
 
 
 if __name__ == "__main__":

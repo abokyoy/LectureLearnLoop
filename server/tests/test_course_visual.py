@@ -3,10 +3,9 @@
 
 零真实 LLM 调用（BE.call_llm_for_user / cs._llm 全打桩）：
 - 生成侧：课文 prompt 含 mermaid 配图纪律段；MD_MAX 提升到 12000 的边界；
-- 课级产物链 start_for_lesson：done 秒回复用、在飞去重、拒收、失败终态、
-  键隔离（principle/lab 互不覆盖；course_lesson 轨与黑板 lesson 轨互不串）；
-- HTTP 端点：GET/POST /api/course/lessons/<lid>/visual（真实注册测试用户 +
-  独立课文行，轮询复用黑板作业端点），数据用完即清。
+- 课级产物链 start_for_lesson（deprecated 服务函数，入口已关但函数暂保留）：done 秒回复用、
+  在飞去重、拒收、失败终态、键隔离（principle/lab 互不覆盖；course_lesson 轨与黑板 lesson 轨互不串）；
+- HTTP 端点（G2 退役）：GET/POST /api/course/lessons/<lid>/visual[/<kind>] 入口已关，断言 410。
 运行方式（server/ 目录）：python -m pytest tests/test_course_visual.py -v
 """
 from __future__ import annotations
@@ -361,48 +360,30 @@ def lesson_http():
         _purge_pc(uid)
 
 
-def test_30_visual_get_shape(lesson_http):
+def test_30_visual_get_retired(lesson_http):
+    """G2 退役：旧读接口入口关闭（返回 410），改走 /api/lesson/assets/detail。"""
     client, hdr, lid, _ = lesson_http
-    g = client.get(f"/api/course/lessons/{lid}/visual", headers=hdr).get_json()
-    assert g["success"]
-    assert set(g["data"]["visual"]) == {"principle", "lab"}
-    assert g["data"]["visual"]["principle"] is None
-    assert g["data"]["visual"]["lab"] is None
-    assert g["data"]["has_content"] is True
-    # 越权/不存在 → 404
-    assert client.get("/api/course/lessons/99999999/visual", headers=hdr).status_code == 404
+    r = client.get(f"/api/course/lessons/{lid}/visual", headers=hdr)
+    assert r.status_code == 410
+    assert "退役" in r.get_json()["error"]
 
 
-def test_31_visual_roundtrip(lesson_http):
-    client, hdr, lid, uid = lesson_http
-    BE.call_llm_for_user = Stub(result=_json_ok(title="课级原理图"))
-    p = client.post(f"/api/course/lessons/{lid}/visual/principle",
-                    json={}, headers=hdr).get_json()
-    assert p["success"] and p["data"]["job"]["state"] == "generating"
-    jid = p["data"]["job"]["job_id"]
-    _wait_done(uid, jid)                                  # 后台线程开工，轮询到终态再断言
-    # 轮询复用黑板作业端点（同一张作业表）
-    g = client.get(f"/api/board/explain/{jid}", headers=hdr).get_json()
-    assert g["success"] and g["data"]["job"]["state"] == "done"
-    assert "课级原理图" in g["data"]["job"]["title"]
-    v = client.get(f"/api/course/lessons/{lid}/visual", headers=hdr).get_json()
-    assert v["data"]["visual"]["principle"]["state"] == "done"
-    assert v["data"]["visual"]["lab"] is None                 # 两槽互不污染
-    # 再开工：库命中秒回（reused=cache 经路由层归一为真值透传）
-    stub2 = Stub(result=_json_ok())
-    BE.call_llm_for_user = stub2
-    p2 = client.post(f"/api/course/lessons/{lid}/visual/principle",
-                     json={}, headers=hdr).get_json()
-    assert p2["success"] and p2["data"]["reused"] == "cache"
-    assert p2["data"]["job"]["state"] == "done"
-    assert len(stub2.calls) == 0                              # 零外呼
-
-
-def test_32_visual_reject_paths(lesson_http):
+def test_31_visual_gen_retired(lesson_http):
+    """G2 退役：旧手动开工入口关闭（410 + success=false），不再外呼不扣分；
+    课级资产改由起课统一自动生成，单张重做走 /api/lesson/assets/refresh。"""
     client, hdr, lid, _ = lesson_http
-    r = client.post(f"/api/course/lessons/{lid}/visual/poster", json={},
-                    headers=hdr).get_json()
-    assert r["success"] is False and "未知" in r["error"]      # kind 非法：200 拒收（黑板纪律）
-    r = client.post("/api/course/lessons/99999999/visual/lab",
-                    json={}, headers=hdr)
-    assert r.status_code == 404                                 # 不存在课文
+    stub = Stub(result=_json_ok())
+    BE.call_llm_for_user = stub
+    r = client.post(f"/api/course/lessons/{lid}/visual/principle", json={}, headers=hdr)
+    assert r.status_code == 410
+    j = r.get_json()
+    assert j["success"] is False and "退役" in j["error"]
+    assert len(stub.calls) == 0                             # 入口关死后零外呼
+
+
+def test_32_visual_post_kind_retired(lesson_http):
+    """G2 退役：任意 kind 的手动开工都一律 410（入口级关闭，不再分 kind/正文闸门）。"""
+    client, hdr, lid, _ = lesson_http
+    for kind in ("principle", "lab", "poster"):
+        r = client.post(f"/api/course/lessons/{lid}/visual/{kind}", json={}, headers=hdr)
+        assert r.status_code == 410

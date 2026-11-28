@@ -6,6 +6,7 @@ LLM 全 monkeypatch（按 scene 分发结构/题包/课文），不烧积分。
 """
 import json
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -59,6 +60,8 @@ def client():
 def au(client):
     r = client.post("/api/auth/register", json={"username": U, "password": PW})
     assert r.status_code == 200, r.get_json()
+    from conftest import seed_balance
+    seed_balance(r.get_json()["data"]["user_id"])  # 受理层积分预检闸需余额>0
     return r.get_json()["data"]
 
 
@@ -88,7 +91,7 @@ def llm():
     import similarity_matcher as sm
     cap = []
 
-    def fake(prompt, scene=""):
+    def fake(prompt, scene="", uid=None):
         cap.append((scene, prompt))
         if scene == "生成课程结构":
             return _mods()
@@ -131,12 +134,23 @@ class TestLessonFlow:
     lids = []      # 16 篇课文 id（树序）
     mids = []      # 4 个模块 id
 
-    # ---------- 建目标 ----------
+    # ---------- 建目标（R10 异步契约：提交→轮询 task 终态）----------
     def test_01_create_goal(self, client, au, llm):
         subj = self.MOD + "S"
         r = client.post("/api/course/goals", json={"subject_name": subj, "goal_text": "掌握" + subj},
                         headers=_h(au["token"]))
-        d = r.get_json()["data"]
+        assert r.status_code == 200, r.get_json()
+        tid = r.get_json()["data"]["task_id"]
+        deadline = time.time() + 30
+        while True:
+            t = client.get(f"/api/course/goals/task/{tid}",
+                           headers=_h(au["token"])).get_json()["data"]["task"]
+            if t["status"] == "done":
+                break
+            assert t["status"] != "error", t.get("error")
+            assert time.time() < deadline, "goal-gen 任务超时"
+            time.sleep(0.05)
+        d = t
         type(self).goal_id = d["goal"]["id"]
         type(self).lids = [l["id"] for m in d["modules"] for l in m["lessons"]]
         type(self).mids = [m["id"] for m in d["modules"]]
@@ -347,7 +361,7 @@ class TestLessonFlow:
         n_att = _count(*att_sql)
         n_rec = _count("SELECT COUNT(1) FROM practice_records WHERE subject_name=?", (self.MOD + "S",))
 
-        def bad(prompt, scene=""):
+        def bad(prompt, scene="", uid=None):
             if scene == "生成课程课文":
                 raise cs.CourseError("模拟生成失败")
             if scene in ("课程前测出题", "课程后练出题"):
@@ -374,7 +388,7 @@ class TestLessonFlow:
         assert r2.status_code == 502
         assert _count(*att_sql) == n_att + 1
         # 恢复后补生成成功：不重烧出题、不计重生成上限、判分链不二次落库
-        def good(prompt, scene=""):
+        def good(prompt, scene="", uid=None):
             if scene == "生成课程课文":
                 return MD
             return bad(prompt, scene)

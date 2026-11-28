@@ -4,6 +4,7 @@
 运行方式（server/ 目录）：python -m pytest tests/test_course_md.py -v
 """
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -125,3 +126,107 @@ def test_advance_flow(lesson_id):
             cs.advance_lesson(conn, lid, uid, "content_ready")
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- AI 课程前置排产（2026-11-25 用户裁定）
+# 课文刚落库即起 lesson:<lid> 资产链（routes_courses._open_lesson_assets）；
+# 全 monkeypatch 零真呼，测后清 lesson_assets 行与黑板内存态。
+
+def _cleanup_assets(uid):
+    from services import lecture_board as LB
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM lesson_assets WHERE user_id=?", (str(uid),))
+        conn.commit()
+    finally:
+        conn.close()
+    LB._boards.pop(str(uid), None)
+
+
+def _seed_md(lid):
+    conn = _conn()
+    conn.execute("UPDATE course_lessons SET content_md=? WHERE id=?", (MD, lid))
+    conn.commit()
+    conn.close()
+
+
+def test_preactivate_helper_material_caliber(lesson_id, monkeypatch):
+    """_open_lesson_assets 口径实钉：真 lesson_teach_pack 取料（三表链），
+    素材串与 open_for_assign lesson 分支同源（课文标题：标题+正文），
+    asset_key=lesson:<lid>；plan_and_open 桩化不真起工（零外呼）。"""
+    import routes_courses as RC
+    from services import lesson_assets as LA
+    uid, lid, _ = lesson_id
+    _seed_md(lid)
+    cap = []
+    monkeypatch.setattr(LA, "plan_and_open",
+                        lambda *a, **k: cap.append(a) or {"started": True})
+    RC._open_lesson_assets(uid, lid)
+    assert len(cap) == 1
+    u, key, material, subject, label = cap[0]
+    assert u == str(uid) and key == f"lesson:{lid}"
+    assert material.startswith("课文标题：课文A") and "梯度下降" in material
+    assert subject == "MD科" and label == "课文A"
+
+
+def test_preactivate_helper_empty_lesson_noop(lesson_id, monkeypatch):
+    """课文还没写成 → lesson_teach_pack 返 None，绝不空素材起资产链。"""
+    import routes_courses as RC
+    from services import lesson_assets as LA
+    cap = []
+    monkeypatch.setattr(LA, "plan_and_open", lambda *a, **k: cap.append(a))
+    RC._open_lesson_assets(lesson_id[0], lesson_id[1])
+    assert cap == []
+
+
+def test_preactivate_helper_swallows_errors(lesson_id, monkeypatch):
+    """前置排产异常只留痕不炸课文接口（进课时 open_for_assign 懒起工兜底）。"""
+    import routes_courses as RC
+    from services import lesson_assets as LA
+    uid, lid, _ = lesson_id
+    _seed_md(lid)
+
+    def boom(*a, **k):
+        raise RuntimeError("库抖")
+    monkeypatch.setattr(LA, "plan_and_open", boom)
+    RC._open_lesson_assets(uid, lid)   # 不得抛出
+
+
+def test_preactivate_e2e_rows(lesson_id, monkeypatch):
+    """端到端零真呼：课文落库后走真 plan_and_open 全链，lesson_assets 出现
+    lesson:<lid> 行（假规划 LLM 出 1 张 AI 课程；生成 LLM 故意回垃圾 →
+    行终态 error，但「已排产落库」事实已证）。"""
+    import routes_courses as RC
+    import credits_service as cr
+    import llm_provider_factory as LP
+    from services import lesson_assets as LA
+    uid, lid, _ = lesson_id
+    _seed_md(lid)
+
+    def fake(uid_, prompt, **kw):
+        if kw.get("scene") == "课级视觉规划":
+            return ('{"principles": [{"title": "梯度下降", "intent": "讲透迭代"}], '
+                    '"labs": []}')
+        return "坏返回"
+    monkeypatch.setattr(LP, "call_llm_for_user", fake)
+    monkeypatch.setattr(cr, "precheck", lambda u: {"allowed": True})
+    monkeypatch.setattr(LA, "_RETRY_WAIT", 0)
+    try:
+        RC._open_lesson_assets(uid, lid)
+        rs = []
+        for _ in range(120):
+            rs = LA.rows(str(uid), f"lesson:{lid}")
+            if rs:
+                break
+            time.sleep(0.1)
+        assert rs, "课文落库后 lesson_assets 未出现 lesson:<lid> 资产行"
+        assert rs[0]["kind"] == "principle" and rs[0]["title"] == "梯度下降"
+        # 线程收敛到终态再退（防幽灵线程污染后续用例的清理闸）
+        for _ in range(150):
+            rs = LA.rows(str(uid), f"lesson:{lid}")
+            if all(x["state"] in ("ready", "error") for x in rs):
+                break
+            time.sleep(0.1)
+        assert all(x["state"] in ("ready", "error") for x in rs)
+    finally:
+        _cleanup_assets(uid)

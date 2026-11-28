@@ -3925,7 +3925,7 @@
                     // 评审 M-1：自动派发可能因课程忙态等被拒，兜底按钮保证不进"假死"死角
                     return '<div class="cl-card p-8 text-center space-y-3">'
                         + '<p class="text-sm text-cl-text-2 animate-pulse">这个内容适合动手探究，正在为你生成交互实验…</p>'
-                        + '<p class="text-xs text-cl-text-3">' + esc(costTxt) + '，只在你翻开本页时发生；不翻不扣。</p>'
+                        + '<p class="text-xs text-cl-text-3">' + esc(costTxt) + '，只在你翻开本页时发生；不翻不扣。若让 AI 老师讲这节课，实验会在起课时自动准备，费用按实际生成计量。</p>'
                         + '<button class="cl-btn-primary !h-9 text-xs" data-standby-go>' + icon('sparkles', 'w-4 h-4') + ' 生成互动实验</button>'
                         + '<p class="text-xs text-cl-danger" data-standby-hint></p></div>';
                 }
@@ -3933,7 +3933,7 @@
                     + '<p class="text-sm text-cl-text-2">这一页可以做成动手实验：调参数、看变化，比只看文字更直观。</p>'
                     + '<p class="text-xs text-cl-text-3">' + esc(st.meta.note || '本课内容以文字推演为主，实验非必需') + '</p>'
                     + '<button class="cl-btn-primary !h-9 text-xs" data-standby-go>' + icon('sparkles', 'w-4 h-4') + ' 生成互动实验</button>'
-                    + '<p class="text-xs text-cl-text-3">' + esc(costTxt) + '，不点不扣。</p>'
+                    + '<p class="text-xs text-cl-text-3">' + esc(costTxt) + '，不点不扣；让 AI 老师讲这节课时会自动准备，按实际生成计量。</p>'
                     + '<p class="text-xs text-cl-danger" data-standby-hint></p></div>';
             }
             if (s.status === 'pending' || s.status === 'generating') {

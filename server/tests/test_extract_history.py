@@ -43,6 +43,8 @@ def client():
 def au(client):
     r = client.post("/api/auth/register", json={"username": U, "password": PW})
     assert r.status_code == 200, r.get_json()
+    from conftest import seed_balance
+    seed_balance(r.get_json()["data"]["user_id"])  # 受理层积分预检闸需余额>0
     return r.get_json()["data"]
 
 
@@ -91,20 +93,19 @@ def _cleanup():
 def llm():
     from services import course_service as cs
     m = pytest.MonkeyPatch()
-    m.setattr(cs, "_llm", lambda prompt, scene="": _mods())
+    m.setattr(cs, "_llm", lambda prompt, scene="", uid=None: _mods())
     yield m
     m.undo()
 
 
 @pytest.fixture(scope="module")
 def lid(client, au, llm):
-    """建目标取第一篇课文 id（extracts 归属的课文）。"""
+    """建目标取第一篇课文 id（extracts 归属的课文；R10 异步契约）。"""
+    from conftest import gen_goal
     subj = "提取历史学科" + uuid.uuid4().hex[:6]
-    r = client.post("/api/course/goals",
-                    json={"subject_name": subj, "goal_text": "断言提取历史与上课历史"},
-                    headers=_h(au["token"]))
-    assert r.status_code == 200, r.get_json()
-    return r.get_json()["data"]["modules"][0]["lessons"][0]["id"]
+    d = gen_goal(client, _h(au["token"]),
+                 {"subject_name": subj, "goal_text": "断言提取历史与上课历史"})
+    return d["modules"][0]["lessons"][0]["id"]
 
 
 @pytest.fixture(scope="module")

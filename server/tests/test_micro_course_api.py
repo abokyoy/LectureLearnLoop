@@ -37,6 +37,7 @@ import credits_service as cr  # noqa: E402
 import routes_micro_course as RMC  # noqa: E402
 from app import create_app  # noqa: E402
 from config import DB_PATH  # noqa: E402
+from flask import g as flask_g  # noqa: E402
 from knowledge_management import DatabaseManager  # noqa: E402
 
 APP = create_app()
@@ -521,6 +522,40 @@ class TestMicroCourseIntegration(unittest.TestCase):
         self.assertTrue(inter["narration"])
         self.assertEqual(self._wait_course(key)[1], "ready")  # 按需生成完同样归位 ready
 
+    # ---- 11b. 八期实弹揭 bug：prep 轨（黑板备课无锚课）翻开才生成 ----
+    def test_15b_prep_track_standby_lightup(self):
+        # 2026-11-18 真机实弹命中：prep 课建课即以主题合成锚行，页行 kp_id 恒 NULL；
+        # regenerate-scene 旧逻辑把 NULL 锚一律误报「知识点已删除」，整类 prep 课的
+        # standby 互动页永远点不亮；修复后按 topic 合成锚行与建课轨同法走通
+        key = uuid.uuid4().hex[:16]
+        self.conn.execute(
+            "INSERT INTO micro_courses (course_key, user_id, subject_name, title, source_type, "
+            "source_ref, outline_json, status) VALUES (?, ?, ?, '', 'prep', ?, '{}', 'generating')",
+            (key, self.uidA, "测试学科",
+             json.dumps({"topic": "极限的几何意义", "topic_token": "tt1",
+                         "origin": "blackboard_prep"})))
+        self.conn.commit()
+        RMC.call_llm_for_user = make_fake_llm(outline=OUTLINE_INTER)
+        RMC._run_generation(self.uidA, key,
+                           (None, "极限的几何意义", "", "测试学科", None), "", "", "")
+        row = self._course_row(key)
+        scenes = self._scenes(row[0])
+        self.assertEqual(scenes[1][1], "standby")
+        self.assertIsNone(scenes[1][4])  # prep 页行无知识点锚（列可空即此轨形态）
+        d = self._data(self._post(f"/api/micro-course/{key}/regenerate-scene", {"seq": 2}))
+        self.assertTrue(d.get("success"), d)  # 修复前此处必拒：「知识点已删除」
+        t0 = time.time()
+        while time.time() - t0 < 15:
+            sc = self.conn.execute("SELECT status FROM micro_scenes WHERE course_id = ? AND seq = 2",
+                                   (row[0],)).fetchone()
+            if sc and sc[0] == "done":
+                break
+            time.sleep(0.3)
+        scenes = self._scenes(row[0])
+        self.assertEqual(scenes[1][1], "done")
+        self.assertTrue(json.loads(scenes[1][3])["html"])
+        self.assertEqual(self._wait_course(key)[1], "ready")
+
     # ---- 12. 三期入口管理：知识点微课历史 + 列表锚定知识点名 ----
     def test_16_history_by_kp(self):
         k1 = self._course(status="ready", anchor=self.kp)
@@ -928,6 +963,124 @@ class TestMicroCourseIntegration(unittest.TestCase):
             sc2 = [s for s in dd["scenes"] if s["seq"] == 2][0]
             self.assertEqual(sc2["status"], "standby")
         finally:
+            self._clear_courses()
+
+
+    # ---------------- G1b（2026-11-18 课级资产统一）：起课自动准备交互实验 ----------------
+    def test_35_regen_scene_service_pure_dict(self):
+        """G1b 内核抽取（审核 Q3/M2）：regen_scene_service 回纯 dict（不含
+        _ok 双层包裹），功能与路由等价；路由仍包两层不破前端契约。"""
+        self._clear_courses()
+        fake = make_fake_llm()
+        RMC.call_llm_for_user = fake
+        try:
+            d = self._data(self._post("/api/micro-course/create", {"kp_id": self.kp}))
+            key = d["course_key"]
+            self._wait_course(key)
+            dd = self._data(self._get("/api/micro-course/" + key))
+            seq = [s for s in dd["scenes"] if s["scene_type"] == "interactive"][0]["seq"]
+            # 内核纪律「_collect_* 依赖 g.user_id，只能请求线程调」：直调须模拟
+            # 生产请求上下文（G1b 真实入口 regenerate-scene 路由/_prereg_lab 均在请求内）
+            with APP.test_request_context():
+                flask_g.user_id = self.uidA
+                r = RMC.regen_scene_service(self.uidA, key, seq)
+                self.assertIsInstance(r, dict)
+                self.assertNotIn("data", r)        # 纯 dict，未被 _ok 双层包裹
+                self.assertTrue(r.get("success"), r)
+                self.assertEqual(r.get("course_key"), key)
+            self._wait_course(key)
+            dd2 = self._data(self._get("/api/micro-course/" + key))
+            self.assertEqual([s for s in dd2["scenes"] if s["seq"] == seq][0]["status"], "done")
+            with APP.test_request_context():
+                flask_g.user_id = self.uidA
+                r2 = RMC.regen_scene_service(self.uidA, key, 99)
+            self.assertFalse(r2.get("success"))    # 拒结也是纯 dict
+            self.assertIn("未找到该页", r2.get("error", ""))
+        finally:
+            self._clear_courses()
+
+    def test_36_find_course_key_for_anchor(self):
+        """G1b 映射地基（审核 Q3）：指派锚反查最新非忙微课；kp/错题双轨
+        隔离不串；busy/failed 跳过；text/lesson 无对应行不反查。"""
+        self._clear_courses()
+        try:
+            old = self._course(status="ready", anchor=self.kp)
+            eid = self._mk_error()
+            errc = self._course_error(status="ready", anchor=self.kp, eids=[eid])
+            self.assertEqual(RMC.find_course_key_for_anchor(self.uidA, "kp", self.kp), old)
+            self.assertEqual(RMC.find_course_key_for_anchor(self.uidA, "error", eid), errc)
+            self.assertIsNone(RMC.find_course_key_for_anchor(self.uidA, "text", 1))
+            self.assertIsNone(RMC.find_course_key_for_anchor(self.uidA, "lesson", 1))
+            self.assertIsNone(RMC.find_course_key_for_anchor(self.uidB, "kp", self.kp))
+            # 错题课不混进 kp 反查；新忙碌课不劫持旧 ready 课
+            busy = self._course(status="generating", anchor=self.kp)
+            self.assertEqual(RMC.find_course_key_for_anchor(self.uidA, "kp", self.kp), old)
+            # 最新非忙课命中最新（updated_time DESC）
+            newer = self._course(status="ready", anchor=self.kp)
+            self.assertEqual(RMC.find_course_key_for_anchor(self.uidA, "kp", self.kp), newer)
+            self.assertEqual(RMC.find_course_key_for_anchor(self.uidA, "kp", self.kp + 99999), None)
+        finally:
+            self._clear_courses()
+
+    def test_37_prereg_only_standby_no_double_fire(self):
+        """G1b 预派（审核 Q4）：仅 standby 互动页才派；派完再调零消耗；
+        忙课/无课/无占位页各回各因。"""
+        self._clear_courses()
+        fake = make_fake_llm()
+        RMC.call_llm_for_user = fake
+        try:
+            d = self._data(self._post("/api/micro-course/create", {"kp_id": self.kp}))
+            key = d["course_key"]
+            self._wait_course(key)
+            n0 = fake.calls["n"]
+            with APP.test_request_context():
+                # 预派入口同内核纪律：只能请求线程调（生产在 /api/board/assign 内）
+                flask_g.user_id = self.uidA
+                r = RMC.prereg_interactive_for_course(self.uidA, key)
+                self.assertEqual(r["dispatched"], 1, r)
+                # 立即二调：派发后课态即 regenerating，忙态闸拦双烧（护栏第一层）
+                rb = RMC.prereg_interactive_for_course(self.uidA, key)
+                self.assertEqual(rb["dispatched"], 0, rb)
+                self.assertIn(rb["reason"], ("busy", "no_standby"), rb)
+                # 忙态课/无课行各回各因（不碰 LLM）
+                busy = self._course(status="generating", anchor=self.kp)
+                self.assertEqual(RMC.prereg_interactive_for_course(self.uidA, busy)["reason"], "busy")
+                self.assertEqual(RMC.prereg_interactive_for_course(self.uidA, "deadbeefdeadbeef")["reason"], "no_course")
+            self._wait_course(key)
+            dd = self._data(self._get("/api/micro-course/" + key))
+            inter = [s for s in dd["scenes"] if s["scene_type"] == "interactive"][0]
+            self.assertEqual(inter["status"], "done")
+            # 收敛后再预派：done 不重派（护栏第二层，用户确认的计费口径）
+            with APP.test_request_context():
+                flask_g.user_id = self.uidA
+                r2 = RMC.prereg_interactive_for_course(self.uidA, key)
+                self.assertEqual((r2["dispatched"], r2["reason"]), (0, "no_standby"))
+            self.assertEqual(fake.calls["n"], n0 + 1)   # 只多一页的消耗
+        finally:
+            self._clear_courses()
+
+    def test_38_board_assign_asset_hook(self):
+        """G2 接线改写（旧 G1b prereg 钩子退役）：「AI老师讲」指派统一走
+        课级资产链 LA.open_for_assign 单入口（error/kp/text/lesson 同轨）；
+        实验不再反查微课派 standby 页，并入课级规划（用户裁定 2026-11-19）。"""
+        from services import lesson_assets as LA
+        self._clear_courses()
+        calls = []
+        orig = LA.open_for_assign
+
+        def _spy(uid, kind, tid, label="", raw_text=""):
+            calls.append((kind, str(tid)))
+            return {"started": False, "reason": "test"}   # 不起真链（另有专职套件）
+        LA.open_for_assign = _spy
+        try:
+            a = self._post("/api/board/assign", {"kind": "kp", "kp_id": self.kp})
+            self.assertEqual(self._data(a).get("kind"), "kp", a)
+            self.assertEqual(calls, [("kp", str(self.kp))])
+            a2 = self._post("/api/board/assign", {"kind": "text", "text": "选中的原文段落"})
+            self.assertEqual(self._data(a2).get("kind"), "text", a2)
+            self.assertEqual([c[0] for c in calls], ["kp", "text"])
+        finally:
+            LA.open_for_assign = orig
             self._clear_courses()
 
 

@@ -59,6 +59,8 @@ def client():
 def au(client):
     r = client.post("/api/auth/register", json={"username": U, "password": PW})
     assert r.status_code == 200, r.get_json()
+    from conftest import seed_balance
+    seed_balance(r.get_json()["data"]["user_id"])  # 受理层积分预检闸需余额>0
     return r.get_json()["data"]
 
 
@@ -106,7 +108,7 @@ def llm():
     from services import course_service as cs
     import similarity_matcher as sm
 
-    def fake(prompt, scene=""):
+    def fake(prompt, scene="", uid=None):
         if scene == "生成课程结构":
             return _mods()
         if scene in ("课程前测出题", "课程后练出题"):
@@ -122,12 +124,12 @@ def llm():
 
 
 def _mk_lesson(client, au):
-    """建目标取第一篇课文 id。"""
+    """建目标取第一篇课文 id（R10 异步契约：提交→轮询 done）。"""
+    from conftest import gen_goal
     subj = "提取学科" + uuid.uuid4().hex[:6]
-    r = client.post("/api/course/goals", json={"subject_name": subj, "goal_text": "断言提取与完成流程"},
-                    headers=_h(au["token"]))
-    assert r.status_code == 200, r.get_json()
-    return r.get_json()["data"]["modules"][0]["lessons"][0]["id"]
+    d = gen_goal(client, _h(au["token"]),
+                 {"subject_name": subj, "goal_text": "断言提取与完成流程"})
+    return d["modules"][0]["lessons"][0]["id"]
 
 
 def _db_pack(lid, kind):

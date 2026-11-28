@@ -3,7 +3,8 @@
 
 设计权威源：docs/superpowers/specs/2026-11-11-goal-driven-learning-design.md §6
 职责：课程结构 / 题包 / 课文 三类 LLM 生成 + 严格校验（LLM 输出不可信原则：
-校验失败重试 1 次，仍败抛 CourseError，绝不落脏数据）。
+校验失败自动重试消化（结构链 1+3 次，2026-11-17 用户裁定），重试用尽仍败才抛
+CourseError，绝不落脏数据）。
 
 口径约定（AGENTS.md / 计划 Global Constraints）：
 - LLM 只走本模块 _llm() 单缝（内部统一 call_llm，自动走积分计费链；
@@ -16,20 +17,60 @@ from __future__ import annotations
 
 from services.weakness_report import extract_json_object
 
-# 课程结构规模白名单（spec §6：模块 3~8，每模块课文 3~8；est 四档）
+# 课程结构规模白名单（2026-11-17 用户裁定：每模块课文下限 3→1——真实试卷的
+# 冲刺类模块天然只有 1~2 篇，数字下限不该判死；模块数与上限不变）
 MODULE_MIN, MODULE_MAX = 3, 8
-LESSON_MIN, LESSON_MAX = 3, 8
+LESSON_MIN, LESSON_MAX = 1, 8
 EST_CHOICES = (15, 30, 45, 60)
 EST_DEFAULT = 30
 _TITLE_MAX = 60
+
+# 总时长容差 ±35%（R6 原 ±20%，2026-11-17 同裁定放宽：真实资料撑起合理体量）
+HOURS_TOL = 0.35
+# 课程形态（2026-11-24 用户裁定）：''=体系化（现状）；single=单节课——只讲一个
+# 主题，整课固定 1 个模块，时长超单节上限时拆成「第1节、第2节…」顺序连讲；
+# 不满 1 小时只允许单节课，体系化须 ≥60 分钟
+KIND_SINGLE = "single"
+SINGLE_MODULE_RANGE = (1, 1)          # 单节课结构：模块数钉死为 1
+# 单节课时长上限 = 一个模块最多拆的节数 × 单节最大档位
+SINGLE_MAX_MINUTES = LESSON_MAX * max(EST_CHOICES)
+# 结构/扩展生成重试上限（2026-11-17 用户裁定 1→3：体量/结构类瞬时违规应在
+# 系统内附纠正提示自行消化，不许把中间错误抛给界面）
+STRUCTURE_ATTEMPTS = 4
+
+# 三档相关度契约（2026-11-17 资料×目标驱动 M2；R9 裁定只认固定控件，白话注释同前端）
+FOCUS_CONTRACT = {
+    "strict": "【严格档】知识点与题目必须能从资料原文指认出处；资料里没有的不许出；"
+              "题目尽量用资料原题原文，答案与资料一致。",
+    "point": "【以点带面档】以资料标注的学段/知识范围为墙，范围内以点带面推演扩展，不许超纲。",
+    "extend": "【拓展档】资料只是课程起点与参考，允许向相关领域延伸与加深。",
+}
 
 
 class CourseError(Exception):
     """课程生成链业务错误（校验失败/结构非法/LLM 返回不可用）。路由层转 400/502。"""
 
 
-def _llm(prompt: str, scene: str) -> str:
-    """LLM 唯一出口缝。计费/Provider 选择全部收敛在 call_llm（请求上下文有用户即计费）。"""
+# 场景级 HTTP 超时表（2026-11-18 用户裁定）：GLM 拥堵时目录提取按默认 300s
+# 被掐线，白等一轮再整段重跑更慢——长文本提取类场景单独放宽到 480s；
+# 其余场景不写入表，保持 provider 默认。目录提取只在后台线程带 uid 走，
+# 无 uid 的请求上下文分支不经过本表（factory 签名不支持 timeout，不扩大改动面）。
+# 注：本表在模块导入期固化 config 值（评审 Nit-2），运行期调参需 monkeypatch
+# 本表本身，改环境变量后需重启服务生效。
+import config as _config
+
+_SCENE_TIMEOUT_S = {"资料目录提取": _config.TOC_LLM_TIMEOUT}
+
+
+def _llm(prompt: str, scene: str, uid: str | None = None) -> str:
+    """LLM 唯一出口缝。计费/Provider 选择全部收敛在 call_llm（请求上下文有用户即计费）。
+
+    uid 显式传入时走 call_llm_for_user（后台 daemon 线程计费链，微课 S-1 同口径：
+    无请求上下文不得落入不计费的 _call_legacy）。测试 monkeypatch 本函数即可截断两层。"""
+    if uid:
+        from llm_provider_factory import call_llm_for_user
+        return call_llm_for_user(str(uid), prompt, scene=scene,
+                                 timeout=_SCENE_TIMEOUT_S.get(scene))
     from llm_provider_factory import call_llm
     return call_llm(prompt, scene=scene)
 
@@ -45,10 +86,13 @@ def _clean_title(v) -> str:
     return t
 
 
-def _read_lesson_item(l, seen) -> dict:
+def _read_lesson_item(l, seen, ref_valid=None) -> dict:
     """单篇课文条目归一化（标题去重入 seen + est 白名单），违规抛 CourseError。
 
-    validate_course_structure 与 validate_extension 共用（公共函数注册制，防口径漂移）。"""
+    validate_course_structure 与 validate_extension 共用（公共函数注册制，防口径漂移）。
+    ref_valid（2026-11-17 M3 路线 C）：合法清单编号集合（"资料id:条目号" 字符串）；
+    传入时每课必须带非空 toc_refs 且全部编号合法，否则拒收（不落脏配对）。
+    """
     if not isinstance(l, dict):
         raise CourseError("课文必须是 JSON 对象")
     lt = _clean_title(l.get("title"))
@@ -60,25 +104,41 @@ def _read_lesson_item(l, seen) -> dict:
         est = EST_DEFAULT
     if est not in EST_CHOICES:
         raise CourseError(f"est_minutes 非法: {est!r}（只允许 {EST_CHOICES}）")
-    return {"title": lt,
+    item = {"title": lt,
             "description": str(l.get("description") or "").strip(),
             "est_minutes": est}
+    if ref_valid is not None:
+        refs = l.get("toc_refs")
+        if not isinstance(refs, list) or not refs:
+            raise CourseError(f"课文「{lt}」缺少 toc_refs（清单配对必填）")
+        norm = []
+        for r in refs:
+            key = str(r).strip()
+            if key not in ref_valid:
+                raise CourseError(f"课文「{lt}」toc_refs 编号非法: {r!r}")
+            if key not in norm:
+                norm.append(key)
+        item["toc_refs"] = norm
+    return item
 
 
-def validate_course_structure(data) -> dict:
+def validate_course_structure(data, ref_valid=None, module_range=None) -> dict:
     """LLM 返回 → 归一化课程结构 {"modules":[{title,description,lessons:[...]}]}。
 
     违规一律抛 CourseError（不修补、不截断、不落脏数据）：
-    - data 必须为 dict 且 modules 为 3~8 条，每模块 lessons 3~8 条；
+    - data 必须为 dict 且 modules 为 3~8 条，每模块 lessons 1~8 条（2026-11-17 裁定）；
+      module_range（2026-11-24 单节课）：覆盖模块数区间，单节课传 (1,1)；
     - 模块/课文标题非空 ≤60 字，且全部标题跨模块全局去重；
     - est_minutes 缺省 30，仅允许 {15,30,45,60}（非法值不纠正、直接拒收）；
-    - description 缺省补 ""。
+    - description 缺省补 ""；
+    - ref_valid（M3 路线 C）：课文必须带合法 toc_refs，见 _read_lesson_item。
     """
     if not isinstance(data, dict):
         raise CourseError("课程结构必须是 JSON 对象")
+    lo_mod, hi_mod = module_range or (MODULE_MIN, MODULE_MAX)
     mods = data.get("modules")
-    if not isinstance(mods, list) or not (MODULE_MIN <= len(mods) <= MODULE_MAX):
-        raise CourseError(f"模块数须在 {MODULE_MIN}~{MODULE_MAX} 之间")
+    if not isinstance(mods, list) or not (lo_mod <= len(mods) <= hi_mod):
+        raise CourseError(f"模块数须在 {lo_mod}~{hi_mod} 之间")
     seen: set[str] = set()
     out = []
     for m in mods:
@@ -91,7 +151,7 @@ def validate_course_structure(data) -> dict:
         lessons = m.get("lessons")
         if not isinstance(lessons, list) or not (LESSON_MIN <= len(lessons) <= LESSON_MAX):
             raise CourseError(f"模块「{mt}」课文数须在 {LESSON_MIN}~{LESSON_MAX} 之间")
-        ls = [_read_lesson_item(l, seen) for l in lessons]
+        ls = [_read_lesson_item(l, seen, ref_valid=ref_valid) for l in lessons]
         out.append({
             "title": mt,
             "description": str(m.get("description") or "").strip(),
@@ -100,42 +160,175 @@ def validate_course_structure(data) -> dict:
     return {"modules": out}
 
 
-def _build_structure_prompt(goal_text: str, subject_name: str, kp_overview) -> str:
+def _build_structure_prompt(goal_text: str, subject_name: str, kp_overview,
+                            material_text: str = "", focus_mode: str = "",
+                            study_minutes: int = 0, course_kind: str = "",
+                            toc_pool=None) -> str:
     kp_line = "、".join(str(k) for k in (kp_overview or []) if str(k).strip()) or "（该学科暂无已有知识点）"
-    return f"""你是课程体系设计专家。请为学习目标是「{goal_text}」的学习者，在学科「{subject_name}」下设计一门体系化课程。
+    # 资料块（2026-11-17 M2 全塞路线 A / M3 清单配对路线 C，由 goal_gen 按预算自动路由；
+    # 2026-11-17 exam 强制配对 R15 双喂：题目型小卷被强制转 C 但原文仍在预算内时，
+    # 原文与编号清单共存一并喂，消除结构质量回归）：
+    # - 全塞（toc_pool=None）：资料原文直接进 prompt，三档契约随附；
+    # - 配对（toc_pool=[{"ref","item","title"}]）：只喂编号清单，课文须回写 toc_refs。
+    material_block = ""
+    # 评审修R1：本变量以 {shape_lesson} 插值进 f-string，花括号必须单层
+    #（f-string 只还原字面文本段的 {{}} 转义，不会处理被插入值内部）
+    shape_lesson = '{"title": "课文名", "description": "课文概要", "est_minutes": 30}'
+    pair_req = ("\n\n**配对要求：**每篇课文额外输出 \"toc_refs\": [\"编号\", ...]，"
+                "值为该课覆盖的清单条目编号（格式 \"资料id:条目号\"，只能用上列出现的编号）；"
+                "清单中每个编号都应尽量被课文覆盖，一篇课文可以挂多条清单条目（一品多篇精讲）；"
+                "总时长约束优先于逐条覆盖：时长预算内盖不下的条目留给后续自动补齐，"
+                "不得为追求全覆盖而抬高 est_minutes 或堆砌课文。")
+    if toc_pool and material_text:      # R15 双喂：原文与清单共存（仅 exam 小卷强制转 C 触发）
+        contract = FOCUS_CONTRACT.get(focus_mode, "")
+        lines = "\n".join(f"- [{e['ref']}]（{e['title']}）{e['item']}" for e in toc_pool)
+        material_block = ("\n\n学习资料（学习者提供的原文，课程必须以它为依据命题设计）：\n"
+                          "----- 资料开始 -----\n" + material_text + "\n----- 资料结束 -----\n"
+                          "\n\n学习资料目录清单（每条目带唯一编号，课程必须以此清单为设计依据）：\n"
+                          + lines + pair_req
+                          + ("\n" + contract if contract else ""))
+        shape_lesson = '{"title": "课文名", "description": "课文概要", "est_minutes": 30, "toc_refs": ["编号"]}'
+    elif toc_pool:
+        contract = FOCUS_CONTRACT.get(focus_mode, "")
+        lines = "\n".join(f"- [{e['ref']}]（{e['title']}）{e['item']}" for e in toc_pool)
+        material_block = ("\n\n学习资料目录清单（资料原文因体量过大未附，每条目带唯一编号，"
+                          "课程必须以此清单为设计依据）：\n" + lines +
+                          pair_req
+                          + ("\n" + contract if contract else ""))
+        shape_lesson = '{"title": "课文名", "description": "课文概要", "est_minutes": 30, "toc_refs": ["编号"]}'
+    elif material_text:
+        contract = FOCUS_CONTRACT.get(focus_mode, "")
+        material_block = ("\n\n学习资料（学习者提供的原文，课程必须以它为依据命题设计）：\n"
+                          "----- 资料开始 -----\n" + material_text + "\n----- 资料结束 -----\n"
+                          + ("\n" + contract if contract else ""))
+    # 时长驱动深度（R6 纯代码指令；2026-11-24 起时长单位为分钟，用户自由输入；
+    # sum(est) ±HOURS_TOL 硬校验在 generate_course_structure）
+    hours_block = ""
+    if study_minutes:
+        total, lo, hi = _minutes_bounds(study_minutes)
+        hours_block = (f"\n\n**总时长约束：**整门课总学习时长约 {total} 分钟，"
+                       f"全部课文 est_minutes 之和必须落在 {lo}~{hi} 分钟内。"
+                       "时长短→模块少、课文概要到概要级；"
+                       "时长长→模块拉满、课文概要细化到例题与要点级。")
+    # 单节课形态专项指令：同一主题连讲，超长只拆节不扩题（2026-11-24 裁定）；
+    # 模块区间评审修R1：提示词与 validate 必须同一口径（single=1~1），
+    # 否则模型按 1~8 出多模块必被拒收，重试链同口径重跑白烧积分
+    if course_kind == KIND_SINGLE:
+        lo_mod, hi_mod = SINGLE_MODULE_RANGE
+        hours_block += ("\n**单节课要求：**整门课只讲学习目标这一个主题，只出 1 个模块"
+                        "（模块名即主题名）；单节最多 60 分钟，超过就按顺序拆成"
+                        "「主题（第1节）」「主题（第2节）」这样的连讲课，节数尽量少，"
+                        "不许借拆节引入新主题。")
+    else:
+        lo_mod, hi_mod = MODULE_MIN, MODULE_MAX
+    intro = ("设计一节连贯讲授的单节课（整课只有一个模块，围绕同一主题连讲）"
+             if course_kind == KIND_SINGLE else "设计一门体系化课程")
+    return f"""你是课程体系设计专家。请为学习目标是「{goal_text}」的学习者，在学科「{subject_name}」下{intro}。
 
 学习者在本学科已有知识点（编排新课时应衔接、避免重复教学）：
 {kp_line}
 
 **结构要求：**
-1. 课程由若干「模块」组成（3~8 个），模块之间按由浅入深的学习顺序排列；
-2. 每个模块由若干「课文」组成（3~8 篇），课文是最小学习单位；
+1. 课程由若干「模块」组成（{lo_mod}~{hi_mod} 个），模块之间按由浅入深的学习顺序排列；
+2. 每个模块由若干「课文」组成（{LESSON_MIN}~{LESSON_MAX} 篇，常见 2~5 篇；冲刺/收尾类模块只含 1~2 篇也合理），课文是最小学习单位；
 3. 每篇课文给出 title（不超过 30 字）、description（1~2 句内容概要）、est_minutes（预计学习分钟数，只允许 15、30、45、60 四档）；
 4. 所有模块名与课文名不得重复，紧扣学习目标，不跑题。
-
+{material_block}{hours_block}
 只返回一个 JSON 对象，不要任何其他文字，格式：
-{{"modules": [{{"title": "模块名", "description": "模块概述", "lessons": [{{"title": "课文名", "description": "课文概要", "est_minutes": 30}}]}}]}}"""
+{{"modules": [{{"title": "模块名", "description": "模块概述", "lessons": [{shape_lesson}]}}]}}"""
 
 
-def generate_course_structure(goal_text: str, subject_name: str, kp_overview) -> dict:
-    """学习目标 → 课程结构（spec §6）。解析/校验失败重试 1 次，仍败抛 CourseError。
+def _minutes_bounds(study_minutes: int):
+    """时长合法区间（R6，评审修R2；2026-11-24 起入参为分钟）：
+    lo 夹到结构可达绝对上限——超长时长（如 200h 远大于 8模块×8课×60分=64h）下接受
+    「拉满」结构而非必败。"""
+    total = int(study_minutes)
+    cap = MODULE_MAX * LESSON_MAX * max(EST_CHOICES)
+    return (total, min(int(total * (1 - HOURS_TOL)), cap),
+            int(total * (1 + HOURS_TOL)))
+
+
+def _fit_minutes(struct: dict, study_minutes: int) -> None:
+    """时长温和超量程序化收敛（2026-11-17 实弹归因：真卷 25 题清单双喂时 GLM
+    连续 4 次重试都抬体量 480~555min，硬闸整拒必死）：超上界 ≤1.5×hi 时按目标
+    总时长等比缩到 15/30/45/60 档位并贪心修正回区间，不落整任务失败；
+    超出该幅度属真失控，不收敛，照旧由 _check_minutes 拒收进重试链。"""
+    if not study_minutes:
+        return
+    total, lo, hi = _minutes_bounds(study_minutes)
+    lessons = [l for m in struct["modules"] for l in m["lessons"]]
+    got = sum(l["est_minutes"] for l in lessons)
+    if not lessons or not (hi < got <= int(hi * 1.5)):
+        return
+    for l in lessons:
+        v = int(round(l["est_minutes"] * total / got / 15.0)) * 15
+        l["est_minutes"] = min(max(v, EST_CHOICES[0]), EST_CHOICES[-1])
+    guard = 0
+    while sum(l["est_minutes"] for l in lessons) > hi and guard < 300:
+        b = max(lessons, key=lambda x: x["est_minutes"])
+        if b["est_minutes"] <= EST_CHOICES[0]:
+            break
+        b["est_minutes"] -= 15
+        guard += 1
+    while sum(l["est_minutes"] for l in lessons) < lo and guard < 600:
+        s = min(lessons, key=lambda x: x["est_minutes"])
+        if s["est_minutes"] >= EST_CHOICES[-1]:
+            break
+        s["est_minutes"] += 15
+        guard += 1
+
+
+def _check_minutes(struct: dict, study_minutes: int) -> None:
+    """时长硬校验（R6，2026-11-17 M3）：sum(est) ∈ [lo, hi]（_minutes_bounds），不落判不合格。"""
+    if not study_minutes:
+        return
+    total, lo, hi = _minutes_bounds(study_minutes)
+    got = sum(l["est_minutes"] for m in struct["modules"] for l in m["lessons"])
+    if not (lo <= got <= hi):
+        raise CourseError(f"总时长不合规：est 合计 {got} 分钟，须落在 {lo}~{hi} 分钟，请调整课程体量")
+
+
+def generate_course_structure(goal_text: str, subject_name: str, kp_overview,
+                              material_text: str = "", focus_mode: str = "",
+                              study_minutes: int = 0, course_kind: str = "",
+                              user_id: str | None = None,
+                              toc_pool=None) -> dict:
+    """学习目标 → 课程结构（spec §6 + 2026-11-17 资料扩展）。解析/校验失败附纠正
+    提示自动重试，共 STRUCTURE_ATTEMPTS 次机会，用尽仍败才抛 CourseError
+    （2026-11-17 用户裁定：中间错误系统内消化，不抛给用户）。
 
     kp_overview：该学科已有知识点名称列表（可空），用于提示词衔接。
+    material_text/focus_mode/study_minutes：带资料生成三参数（§5.2/§5.3，全塞路线 A）；
+    全为空时行为与一期完全一致（老功能零回归）。
+    toc_pool（M3 路线 C）：[{"ref","item","title"}] 编号清单；传入时每课 toc_refs 必需
+    且编号合法（validate 拒收重试），产出课文项带归一化 toc_refs 列表。
+    study_minutes 非 0 时附加 sum(est) ±HOURS_TOL 硬校验（R6，失败同样进重试链）。
+    course_kind=single（2026-11-24）：单节课形态，模块数钉死 1，提示词附专项指令。
+    user_id：后台线程显式计费 uid（None=请求上下文路径，同 _llm 口径）。
     LLM 原始调用异常（网络/积分不足）不重试、原样上抛（防已扣费重呼双扣）。
     """
     goal_text = str(goal_text or "").strip()
     if not goal_text:
         raise CourseError("学习目标不能为空")
-    prompt = _build_structure_prompt(goal_text, subject_name, kp_overview)
+    ref_valid = {e["ref"] for e in toc_pool} if toc_pool else None
+    mod_range = SINGLE_MODULE_RANGE if course_kind == KIND_SINGLE else None
+    prompt = _build_structure_prompt(goal_text, subject_name, kp_overview,
+                                     material_text=material_text, focus_mode=focus_mode,
+                                     study_minutes=study_minutes, course_kind=course_kind,
+                                     toc_pool=toc_pool)
     last_err: Exception | None = None
-    for attempt in (1, 2):
-        raw = _llm(prompt, scene="生成课程结构")
+    for attempt in range(1, STRUCTURE_ATTEMPTS + 1):
+        raw = _llm(prompt, scene="生成课程结构", uid=user_id)
         try:
-            return validate_course_structure(extract_json(raw))
+            struct = validate_course_structure(extract_json(raw), ref_valid=ref_valid,
+                                               module_range=mod_range)
+            _fit_minutes(struct, study_minutes)
+            _check_minutes(struct, study_minutes)
+            return struct
         except (ValueError, CourseError) as e:
             last_err = e
-            if attempt == 1:
-                # 重试附纠正提示（LLM 输出不可信，第二次明确要求只输出合法 JSON）
+            if attempt < STRUCTURE_ATTEMPTS:
+                # 重试附纠正提示（LLM 输出不可信，再次明确要求只输出合法 JSON）
                 prompt += "\n\n注意：上一次输出不合法（%s）。请严格按要求重新输出完整 JSON 对象。" % e
     raise CourseError(f"课程结构生成失败（重试后仍不合法）: {last_err}")
 
@@ -294,12 +487,20 @@ _MODE_RULES = {
 }
 
 
-def _build_md_prompt(subject, title, description, mode, wrong_points) -> str:
+def _build_md_prompt(subject, title, description, mode, wrong_points,
+                     material_block="") -> str:
     wrong = "、".join(str(w) for w in (wrong_points or []) if str(w).strip()) or "（暂无错题记录）"
+    # 资料摘录（2026-11-17 M3 路线 C）：按课文 toc_refs 编号挂接的资料段落，
+    # 课文命题必须与摘录一致；无摘录时行为同日一期（零回归）。
+    mat = ""
+    if str(material_block or "").strip():
+        mat = ("\n资料原文摘录（课文内容必须与之一致，不得虚构其中没有的事实）：\n"
+               "----- 摘录开始 -----\n" + str(material_block)[:12000] + "\n----- 摘录结束 -----\n")
     return f"""你是学科写作专家。请为学科「{subject}」的课文《{title}》撰写完整 Markdown 正文。
 
 课文概要：{description or "（无）"}
 薄弱点概念（前测/模块考错题）：{wrong}
+{mat}
 
 **详略要求（{mode} 模式）：**
 {_MODE_RULES[mode]}
@@ -321,13 +522,16 @@ def _build_md_prompt(subject, title, description, mode, wrong_points) -> str:
 数学公式用 $...$ 标注（只用于正文，不要写进 mermaid 块）；只输出 Markdown 正文本身，不要解释、不要在首尾包整篇围栏。"""
 
 
-def generate_lesson_md(subject: str, title: str, description: str, mode: str, wrong_points) -> str:
+def generate_lesson_md(subject: str, title: str, description: str, mode: str, wrong_points,
+                       material_block: str = "") -> str:
     """生成针对性课文（mode=full|concise 由 decide_mode 前测分判定）。
 
+    material_block：路线 C 课文 toc_refs 对应的资料摘录（M3），空串行为同日一期。
     解析/校验失败重试 1 次，仍败抛 CourseError；LLM 原始调用异常不重试原样上抛。"""
     if mode not in _MODE_RULES:
         raise ValueError(f"未知课文模式: {mode}")
-    prompt = _build_md_prompt(subject, title, description, mode, wrong_points)
+    prompt = _build_md_prompt(subject, title, description, mode, wrong_points,
+                              material_block=material_block)
     last_err: Exception | None = None
     for attempt in (1, 2):
         raw = _llm(prompt, scene="生成课程课文")
@@ -345,12 +549,13 @@ def generate_lesson_md(subject: str, title: str, description: str, mode: str, wr
 EXT_MODULE_MAX = 2  # 追加只出 1~2 个新模块（一次扩太多质量塌）
 
 
-def validate_extension(data, action: str, existing_titles) -> dict:
+def validate_extension(data, action: str, existing_titles, ref_valid=None) -> dict:
     """扩展 LLM 返回 → 归一化（与主结构同口径校验，但规模收紧且与现有标题去重）。
 
     action=add_module：{"modules": [...]} 1~EXT_MODULE_MAX 个，每模块课文 1~LESSON_MAX 篇；
     action=add_lesson：{"lessons": [...]} 1~LESSON_MAX 篇；
     existing_titles：课程现有全部模块/课文标题，新标题撞车一律 CourseError（不落脏）。
+    ref_valid（M3 补齐链）：新课文 toc_refs 合法编号集，见 _read_lesson_item。
     返回 {"modules": [...]} 或 {"lessons": [...]}。"""
     if not isinstance(data, dict):
         raise CourseError("扩展结果必须是 JSON 对象")
@@ -372,22 +577,30 @@ def validate_extension(data, action: str, existing_titles) -> dict:
                 raise CourseError(f"模块「{mt}」课文数须在 1~{LESSON_MAX} 之间")
             out.append({"title": mt,
                         "description": str(m.get("description") or "").strip(),
-                        "lessons": [_read_lesson_item(l, seen) for l in lessons]})
+                        "lessons": [_read_lesson_item(l, seen, ref_valid=ref_valid) for l in lessons]})
         return {"modules": out}
     if action == "add_lesson":
         lessons = data.get("lessons")
         if not isinstance(lessons, list) or not (1 <= len(lessons) <= LESSON_MAX):
             raise CourseError(f"扩展课文数须在 1~{LESSON_MAX} 之间")
-        return {"lessons": [_read_lesson_item(l, seen) for l in lessons]}
+        return {"lessons": [_read_lesson_item(l, seen, ref_valid=ref_valid) for l in lessons]}
     raise ValueError(f"未知扩展动作: {action}")
 
 
-def _build_extension_prompt(goal_text, subject_name, existing_titles, action, module_title) -> str:
+def _build_extension_prompt(goal_text, subject_name, existing_titles, action, module_title,
+                            gap_items=None) -> str:
     titles_line = "、".join(str(t) for t in (existing_titles or []) if str(t).strip()) or "（暂无）"
+    # 补齐要求（2026-11-17 M3 R8）：未覆盖考点逐条入题，toc_refs 只允许引用缺口编号，
+    # 从根上保证每轮对账严格递减（不会原地踏步）。
+    gap_block = ""
+    if gap_items:
+        lines = "\n".join(f"- [{g['ref']}]（{g['title']}）{g['item']}" for g in gap_items)
+        gap_block = ("\n\n**补齐要求：**以下资料考点尚未被任何课文覆盖，新增课文必须逐条覆盖它们；"
+                     "每篇课文额外输出 \"toc_refs\": [\"编号\"]，只能使用下列编号：\n" + lines)
     if action == "add_module":
         rule = (f"新增 {EXT_MODULE_MAX} 个以内的模块（1~{EXT_MODULE_MAX} 个），每个模块含 "
                 f"1~{LESSON_MAX} 篇课文，作为现有课程的延伸或补强；")
-        shape = '{{"modules": [{{"title": "模块名", "description": "模块概述", "lessons": [{{"title": "课文名", "description": "课文概要", "est_minutes": 30}}]}}]}}'
+        shape = '{"modules": [{"title": "模块名", "description": "模块概述", "lessons": [{"title": "课文名", "description": "课文概要", "est_minutes": 30}]}]}'
     else:
         rule = (f"只针对模块《{module_title}》新增 1~{LESSON_MAX} 篇课文，补齐该模块知识链；")
         shape = '{"lessons": [{"title": "课文名", "description": "课文概要", "est_minutes": 30}]}'
@@ -398,25 +611,33 @@ def _build_extension_prompt(goal_text, subject_name, existing_titles, action, mo
 2. 标题不得与现有内容重复，现有模块与课文标题如下：
 {titles_line}
 3. 课文 est_minutes 只允许 15、30、45、60 四档；只输出新增部分，不要重复输出已有课程。
-
+{gap_block}
 只返回一个 JSON 对象，不要任何其他文字，格式：
 {shape}"""
 
 
 def generate_course_extension(goal_text: str, subject_name: str, existing_titles,
-                              action: str, module_title: str = "") -> dict:
-    """扩展课程生成（scene=课程扩展生成）。解析/校验失败重试 1 次，仍败抛 CourseError。
+                              action: str, module_title: str = "", user_id: str | None = None,
+                              gap_items=None, ref_valid=None) -> dict:
+    """扩展课程生成（scene=课程扩展生成）。解析/校验失败附纠正提示自动重试，
+    共 STRUCTURE_ATTEMPTS 次机会，用尽仍败才抛 CourseError（与主结构同口径，
+    2026-11-17 用户裁定）。
 
+    gap_items/ref_valid（M3 严格档补齐链）：喂未覆盖考点清单，新课文 toc_refs
+    必须是清单编号子集（validate 拒收重试）；缺省均不启用，行为同日一期。
+    user_id：后台线程显式计费 uid（同 generate_course_structure 口径）。
     LLM 原始调用异常不重试原样上抛（防已扣费重呼双扣）。"""
-    prompt = _build_extension_prompt(goal_text, subject_name, existing_titles, action, module_title)
+    prompt = _build_extension_prompt(goal_text, subject_name, existing_titles, action,
+                                     module_title, gap_items=gap_items)
     last_err: Exception | None = None
-    for attempt in (1, 2):
-        raw = _llm(prompt, scene="课程扩展生成")
+    for attempt in range(1, STRUCTURE_ATTEMPTS + 1):
+        raw = _llm(prompt, scene="课程扩展生成", uid=user_id)
         try:
-            return validate_extension(extract_json(raw), action, existing_titles)
+            return validate_extension(extract_json(raw), action, existing_titles,
+                                      ref_valid=ref_valid)
         except (ValueError, CourseError) as e:
             last_err = e
-            if attempt == 1:
+            if attempt < STRUCTURE_ATTEMPTS:
                 prompt += "\n\n注意：上一次输出不合法（%s）。请严格按要求重新输出完整 JSON 对象。" % e
     raise CourseError(f"课程扩展生成失败（重试后仍不合法）: {last_err}")
 

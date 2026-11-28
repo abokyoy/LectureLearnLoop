@@ -43,6 +43,7 @@ POLL_TIMEOUT_S = 20 * 60          # 讲义场景一般 <3min，留足余量
 POLL_TRANSIENT_MAX_FAILS = 12     # 连续网络抖动容忍上限（×5s=1分钟），超过才判死
 MAX_FILES_PER_JOB = 200           # 页数无硬限，超 200 页提示耗时较长（由前端展示）
 PDF_TEXT_MIN_CHARS = 300          # 文本层判定下限：低于此视为扫描件回落 OCR
+PDF_PAGE_TEXT_MIN = 30            # 逐页有效文字下限：不足视为图像页（扫描/水印/页脚噪声），需补 OCR
 PDF_IMG_MIN_SIDE = 120            # 文本层插图过滤：短边小于此尺寸视为图标/头像噪声
 PDF_IMG_QR_MIN = 250              # 近似正方形且边长≥此值视为二维码/公众号名片图（打印页广告位）
 PDF_IMG_NOISE_FILTER = False      # 噪声过滤总开关（用户 2026-10-01 确认：保留所有内嵌图，默认关）
@@ -1151,25 +1152,11 @@ def extract_pdf_text_layer(pdf_path: Path, att_dir: Path | None = None, task_id:
 
 
 def _pdf_worker(task_id: str, user_id: str, pdf_path: Path, target_md: Path) -> None:
-    jsonl_text = None
     try:
         update_task(task_id, status="running")
-        md_text = None
-        # 文本层优先：命中且乱码率达标则不耗远端额度、全文零丢失；内嵌图同步提取；本地解析不占转换并发信号量
-        layer_text, _ = extract_pdf_text_layer(pdf_path, target_md.parent / ATTACH_DIR_NAME, task_id)
-        if layer_text is not None and not _text_layer_garbled(layer_text):
-            # 评审 I2：文本层同样收口（Markdown 导出类 PDF 的文本层本就带 `$ x $`，
-            # 不收口则同书 OCR 页渲染、文本层页显源码口径不一）
-            md_text = _normalize_ocr_math_delims(layer_text)
-            log.log("import", "pdf_text_layer_hit", "success", {"task": task_id, "chars": len(md_text)})
-        else:
-            if layer_text is not None:
-                # CMap 残缺类 PDF：命中文本层但产物大量 \ufffd（文本层不可修复）→ 整份改走 OCR
-                log.log("import", "pdf_text_layer_garbled_fallback", "warn",
-                        {"task": task_id, "ufffd": layer_text.count("\ufffd"), "chars": len(layer_text)})
-            with _SEM:
-                jsonl_text = _paddle_convert(str(pdf_path), task_id)
-            md_text = _jsonl_to_markdown(jsonl_text, target_md.parent / ATTACH_DIR_NAME, task_id)
+        # 逐页零丢失（2026-11-17 用户裁定：任何页的文字/图片都不许丢）：
+        # 文本层页保留原文，扫描/水印页逐页补 OCR，按原页序合并（pdf_hybrid_convert）
+        md_text = pdf_hybrid_convert(pdf_path, target_md.parent / ATTACH_DIR_NAME, task_id)
         if not md_text.strip():
             raise paddle.PaddleDocError("PDF 无有效内容（可能为空白文档）")
         target_md.parent.mkdir(parents=True, exist_ok=True)
@@ -1860,6 +1847,107 @@ def _convert_one_segment(pdf_path: Path, att_dir: Path, seg_from: int, seg_to: i
     with _SEM:
         md, covered = _ocr_convert_segment(pdf_path, seg_from, seg_to, att_dir, task_id)
     return md, covered, requested, "ocr"
+
+
+def _group_page_ranges(nums: list[int]) -> list[tuple[int, int]]:
+    """页码列表归并为升序连续闭区间：[1,2,3,7] → [(1,3),(7,7)]。"""
+    out: list[tuple[int, int]] = []
+    for n in sorted(nums):
+        if out and n == out[-1][1] + 1:
+            out[-1] = (out[-1][0], n)
+        else:
+            out.append((n, n))
+    return out
+
+
+# 评审 C1（2026-11-17）：页充分性只数「有效文字」——内嵌图引用 (![..](..))、
+# Markdown 结构符、空白、\ufffd 乱码字符不计。否则扫描全能王类整页位图页会靠
+# 一条图引用+水印就凑过字数门槛，被判成文本层充分页而静默不补 OCR。
+_PAGE_NOISE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)|[#>*`|\-\s\ufffd]+")
+
+
+def _page_valid_text_len(md: str) -> int:
+    """页内容去掉图引用/结构符/空白/乱码后的有效文字字符数。"""
+    return len(_PAGE_NOISE_RE.sub("", md or ""))
+
+
+def pdf_hybrid_convert(pdf_path: Path, att_dir: Path, task_id: str) -> str:
+    """PDF → Markdown 逐页零丢失转换（2026-11-17 用户裁定：不能遗漏任何一页的文字/图片）。
+
+    取代旧「总字数/50% 覆盖率就换整份 OCR」口径：混合版式 PDF（扫描页+数字页）
+    既不丢半页、也不整份重烧额度——有效文字充分的页保留原文（保真零成本），
+    缺页/稀薄页（有效文字 <PDF_PAGE_TEXT_MIN，图引用与水印不计数）按连续区间
+    补 OCR（长区间按 PDF_SEG_PAGE_SIZE 切桶，同书籍链路作业预算），按原页码合并；
+    产物不带 llpage 注释（锚点仅内部合并用，不污染正文，评审 W3）。
+    两条旧路径保留：总页数不可读→旧整文件语义；乱码率超门槛（CMap 残缺）→整份 OCR。
+    OCR 提交失败/返回页数不足直接抛错——宁失败让用户重试，不静默丢页；
+    补认空页不吞原文（评审 W1），真空白页留 warn 日志不判死。
+    """
+    try:
+        total = pdf_page_count(pdf_path)
+    except Exception as e:  # noqa: BLE001 页数不可读：降级旧口径
+        log.log_error("import", "pdf_page_count_failed", e,
+                      {"pdf": getattr(pdf_path, "name", "<bytes>")})
+        total = 0
+    if total <= 0:
+        text, _ = extract_pdf_text_layer(pdf_path, att_dir, task_id)
+        if text is not None and not _text_layer_garbled(text):
+            return _normalize_ocr_math_delims(text)
+        if text is not None:
+            log.log("import", "pdf_text_layer_garbled_fallback", "warn",
+                    {"task": task_id, "ufffd": text.count("\ufffd"), "chars": len(text)})
+        with _SEM:
+            jsonl = _paddle_convert(str(pdf_path), task_id)
+        return _jsonl_to_markdown(jsonl, att_dir, task_id)
+    md_all, _covered = extract_pdf_text_layer(pdf_path, att_dir, task_id,
+                                              with_anchors=True)
+    if _text_layer_garbled(md_all or ""):
+        log.log("import", "pdf_text_layer_garbled_fallback", "warn",
+                {"task": task_id, "ufffd": (md_all or "").count("\ufffd"),
+                 "chars": len(md_all or "")})
+        with _SEM:
+            jsonl = _paddle_convert(str(pdf_path), task_id)
+        return _jsonl_to_markdown(jsonl, att_dir, task_id)
+    pages = _split_anchors(md_all or "")
+    missing = [p for p in range(1, total + 1)
+               if _page_valid_text_len(pages.get(p)) < PDF_PAGE_TEXT_MIN]
+    if len(missing) == total:
+        # 全部页无充分文本层（纯扫描/水印）：整份原件直接 OCR，同旧口径零回归
+        with _SEM:
+            jsonl = _paddle_convert(str(pdf_path), task_id)
+        return _jsonl_to_markdown(jsonl, att_dir, task_id)
+    from config import PDF_SEG_PAGE_SIZE
+    for sf, st in _group_page_ranges(missing):
+        s = sf
+        while s <= st:
+            # 长区间切桶（评审 m1）：单作业不超书籍链路同额，避免整体超时连坐
+            e = min(s + PDF_SEG_PAGE_SIZE - 1, st)
+            with _SEM:
+                seg_md, _c = _ocr_convert_segment(pdf_path, s, e, att_dir, task_id)
+            got = _split_anchors(seg_md)
+            if len(got) < e - s + 1:
+                # 云端丢页：拒收宁失败，不允许静默缺页（用户裁定铁律）
+                raise paddle.PaddleDocError(
+                    f"OCR 返回页数不足（{len(got)}/{e - s + 1}，第 {s}-{e} 页），请重试")
+            for k, v in got.items():
+                # 评审 W1：补认结果为空而原文有内容 → 保留原文，空结果不吞页
+                if v.strip() or not (pages.get(k) or "").strip():
+                    pages[k] = v
+            blanks = [p for p in range(s, e + 1) if not (pages.get(p) or "").strip()]
+            if blanks:
+                # 真空白页合法（试卷末页留白）：留证不判死，区分于「云端丢页」硬错
+                log.log("import", "pdf_hybrid_blank_pages", "warn",
+                        {"task": task_id, "seg": f"{s}-{e}", "blank": len(blanks)})
+            log.log("import", "pdf_hybrid_ocr_fill", "success",
+                    {"task": task_id, "seg": f"{s}-{e}", "pages": total})
+            s = e + 1
+    log.log("import", "pdf_hybrid_done", "success",
+            {"task": task_id, "pages": total, "ocr_pages": len(missing)})
+    # 评审 W3：单文件产物不携 llpage 注释（书籍链路才靠锚点增量重写；此处一次性
+    # 转换合并完成即弃，不让注释污染笔记源码视图与 LLM 上下文）
+    body = "\n\n".join(pages[p].strip() for p in sorted(pages)
+                       if (pages.get(p) or "").strip())
+    return _normalize_ocr_math_delims(body)
 
 
 def book_segment_status(book_dir: Path, base: str, total_pages: int,

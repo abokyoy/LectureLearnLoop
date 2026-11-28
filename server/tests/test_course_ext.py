@@ -68,6 +68,8 @@ def client():
 def au(client):
     r = client.post("/api/auth/register", json={"username": U, "password": PW})
     assert r.status_code == 200, r.get_json()
+    from conftest import seed_balance
+    seed_balance(r.get_json()["data"]["user_id"])  # 受理层积分预检闸需余额>0
     return r.get_json()["data"]
 
 
@@ -124,7 +126,7 @@ def llm(monkeypatch):
     import similarity_matcher as sm
     cap = []
 
-    def fake(prompt, scene=""):
+    def fake(prompt, scene="", uid=None):
         cap.append((scene, prompt))
         if scene == "生成课程结构":
             return _mods()
@@ -143,11 +145,11 @@ def llm(monkeypatch):
 
 
 def _mk_goal(client, au):
+    """R10 异步契约：提交→轮询 done，返回含 goal/modules/progress 的终态 task。"""
+    from conftest import gen_goal
     subj = "扩展学科" + uuid.uuid4().hex[:6]
-    r = client.post("/api/course/goals",
-                    json={"subject_name": subj, "goal_text": "断言扩展课程的目标"}, headers=_h(au["token"]))
-    assert r.status_code == 200, r.get_json()
-    return r.get_json()["data"]
+    return gen_goal(client, _h(au["token"]),
+                    {"subject_name": subj, "goal_text": "断言扩展课程的目标"})
 
 
 class TestExtend:
@@ -208,7 +210,7 @@ class TestExtend:
         import services.course_service as cs_mod
         orig = cs_mod._llm
 
-        def bad(prompt, scene=""):
+        def bad(prompt, scene="", uid=None):
             if scene == "课程扩展生成":
                 return "这不是 JSON"
             return orig(prompt, scene)
@@ -227,7 +229,7 @@ class TestExtend:
         import services.course_service as cs_mod
         orig = cs_mod._llm
 
-        def dup(prompt, scene=""):
+        def dup(prompt, scene="", uid=None):
             if scene == "课程扩展生成":
                 return json.dumps({"modules": [{"title": "模块0", "description": "d",
                                                 "lessons": [{"title": "课文0-0", "description": "d", "est_minutes": 30}]}]},
@@ -283,7 +285,7 @@ class TestChat:
         import services.course_service as cs_mod
         orig = cs_mod._llm
 
-        def blank(prompt, scene=""):
+        def blank(prompt, scene="", uid=None):
             if scene == "课内AI问答":
                 return "   "
             return orig(prompt, scene)

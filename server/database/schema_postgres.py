@@ -12,6 +12,9 @@
    隔离收敛到列级（配套索引）；practice_id 的唯一性从全局改为按用户。
 """
 
+import re
+import time
+
 # 主库 12 表（users + 11 业务表）+ practice 4 表，按依赖顺序执行
 PG_TABLES = [
     # 用户
@@ -460,6 +463,34 @@ PG_TABLES = [
     """,
     "CREATE INDEX IF NOT EXISTS idx_lesson_notes_lesson ON lesson_notes (lesson_id, parent_id)",
 
+    # 课级统一视觉资产（G2 课级资产统一轮 2026-11-19 用户裁定：两图合一+资产清单
+    # 面板+课文实验预生成）：一课一套资产（原理图 N 张 + 实验 M 个，数量由大模型
+    # 规划），黑板投屏与课文页只读展示读同一套数据，四处旧轨收敛到此表为唯一真相。
+    # asset_key=课锚定键（kp:{id}/error:{id}/text:{hash}/lesson:{lid}/free 课=黑板
+    # lesson_key）；UNIQUE(user_id, asset_key, kind, aidx) 并发规划防双插双扣分。
+    # material 存起课时素材截断（重做/重启后再排产的原样事实源，不落新查依赖）。
+    """
+    CREATE TABLE IF NOT EXISTS lesson_assets (
+        id BIGSERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        asset_key TEXT NOT NULL,
+        kind TEXT NOT NULL,                           -- principle | lab
+        aidx INTEGER NOT NULL,                        -- 同类内序号（1 起）
+        title TEXT NOT NULL DEFAULT '',
+        intent TEXT NOT NULL DEFAULT '',              -- 规划给的「这张图讲什么/学生动手验什么」
+        material TEXT NOT NULL DEFAULT '',            -- 起课素材截断（≤9000 字，生成事实源）
+        subject TEXT NOT NULL DEFAULT '通用',
+        content_json TEXT NOT NULL DEFAULT '',        -- principle=舞台契约 / lab=interactive 契约
+        state TEXT NOT NULL DEFAULT 'planned',        -- planned|generating|ready|error
+        error_note TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_time TEXT DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')),
+        updated_time TEXT DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')),
+        UNIQUE (user_id, asset_key, kind, aidx)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_lasset_key ON lesson_assets (user_id, asset_key, kind, aidx)",
+
     # 课文知识点提取历史（画图硬纪律轮 2026-11-18）：本课提过哪些知识点持久留档，
     # 右栏「提取过」块可展开回看；同名重提不重复记（UNIQUE 三元组幂等跳过）。
     """
@@ -473,6 +504,55 @@ PG_TABLES = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_lesson_extracts_lesson ON lesson_extracts (lesson_id)",
+
+    # ---- 资料库 × 目标驱动学习增强（2026-11-17；设计 docs/superpowers/specs/2026-11-17-material-goal-learning-design.md）----
+    # materials：个人空间资料库（R3 裁定：不归属学科）；text_md 入库时一次性转好，
+    # 之后生成不再碰原文件；toc_json 懒提取（R5），NULL=未建目录。
+    """
+    CREATE TABLE IF NOT EXISTS materials (
+        id BIGSERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT '0001',
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL,                            -- pdf|md|txt
+        file_path TEXT NOT NULL,
+        content_hash TEXT NOT NULL,                    -- 内容去重（课件归档同款机制）
+        text_md TEXT,
+        char_count INTEGER NOT NULL DEFAULT 0,         -- 全塞/清单配对自动路由依据
+        toc_json TEXT,                                 -- 全量目录清单（懒提取缓存）
+        status TEXT NOT NULL DEFAULT 'pending',        -- pending|ready|failed
+        source TEXT NOT NULL DEFAULT 'upload',         -- upload（手动）|conv_temp（对话附件待转正）
+        error TEXT NOT NULL DEFAULT '',
+        created_time TEXT DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS'))
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_material_user ON materials (user_id, status)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_material_hash ON materials (user_id, content_hash)",
+
+    # 目标 ↔ 资料多对多：课程树「基于资料」徽章与删除引用提示的数据源（§4.2）
+    """
+    CREATE TABLE IF NOT EXISTS goal_materials (
+        goal_id BIGINT NOT NULL,
+        material_id BIGINT NOT NULL,
+        PRIMARY KEY (goal_id, material_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_gm_material ON goal_materials (material_id)",
+
+    # 课文↔清单条目配对（2026-11-17 M3 路线 C）：toc_refs 为 JSON 数组 ["资料id:条目号"]；
+    # 老课文/全塞路线恒 ''（零回归）。coverage_gap 存严格档对账未满清单（JSON，同格式），
+    # 驱动前端「未覆盖考点」条与一键补齐入口（R8）。
+    "ALTER TABLE course_lessons ADD COLUMN IF NOT EXISTS toc_refs TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE learning_goals ADD COLUMN IF NOT EXISTS coverage_gap TEXT NOT NULL DEFAULT ''",
+
+    # 目标新参数（R6/R9）：时长=整门课总耗时；档位 ''=无资料（老目标零回归）
+    "ALTER TABLE learning_goals ADD COLUMN IF NOT EXISTS study_hours INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE learning_goals ADD COLUMN IF NOT EXISTS focus_mode TEXT NOT NULL DEFAULT ''",
+
+    # 时长自由输入+课程形态（2026-11-24 用户裁定）：study_minutes 取代 study_hours
+    #（老行读时按 小时×60 回退，新行只写分钟列）；course_kind ''=体系化（现状口径）
+    # | single=单节课（同一主题连讲，时长超单节上限自动拆成第1/2/…节）
+    "ALTER TABLE learning_goals ADD COLUMN IF NOT EXISTS study_minutes INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE learning_goals ADD COLUMN IF NOT EXISTS course_kind TEXT NOT NULL DEFAULT ''",
 ]
 
 # 主库拷贝顺序（外键虽未建，仍按依赖序保证数据语义）
@@ -483,7 +563,7 @@ MAIN_TABLES = [
     "favorite_questions", "knowledge_mindmaps", "learning_paths",
     "micro_courses", "micro_scenes",
     "learning_goals", "course_modules", "course_lessons", "course_tests", "course_attempts",
-    "lesson_notes", "lesson_extracts",
+    "lesson_notes", "lesson_extracts", "materials", "goal_materials",
 ]
 # practice 每用户库合并迁移的表（需注入 user_id）
 PRACTICE_TABLES_WITH_USER = [
@@ -492,9 +572,118 @@ PRACTICE_TABLES_WITH_USER = [
 ]
 
 
+# 幂等 DDL 防死锁参数（2026-11-17 事故：no-op ALTER 照拿 AccessExclusive，
+# 与跨 LLM 调用持有 course_lessons 行锁的业务事务互等 → PG 检测到死锁）
+DDL_LOCK_TIMEOUT_MS = 5000   # 单条 DDL 抢锁上限：快速失败，绝不做死锁循环成员
+DDL_RETRIES = 3              # 锁类失败有界重试（业务事务临界段通常为秒级）
+DDL_RETRY_WAIT = 2.0
+
+_RE_ALTER_COL = re.compile(
+    r"ALTER\s+TABLE\s+((?:[\"\w]+\.)?[\"\w]+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([\"\w]+)",
+    re.IGNORECASE)
+_RE_ALTER_DROPNN = re.compile(
+    r"ALTER\s+TABLE\s+((?:[\"\w]+\.)?[\"\w]+)\s+ALTER\s+COLUMN\s+([\"\w]+)\s+DROP\s+NOT\s+NULL",
+    re.IGNORECASE)
+_RE_CREATE_INDEX = re.compile(
+    r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:[\"\w]+\.)?[\"\w]+)",
+    re.IGNORECASE)
+_RE_DROP_INDEX = re.compile(
+    r"DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?((?:[\"\w]+\.)?[\"\w]+)",
+    re.IGNORECASE)
+# 重建对指纹：索引定义已含此子串即视为新版到位，DROP+CREATE 整对跳过
+# （评审修W3：稳态重删重建会在两句间出现唯一索引空窗，同题双开防护瞬时失效）
+# 注意：每新增一对 DROP+CREATE 重建，必须在此登记指纹，否则稳态会重开空窗
+_REBUILD_FINGERPRINT = {"uq_mcourse_inflight": "topic_token"}
+
+
+def _tname(raw: str) -> str:
+    """表/索引名归一：去引号、取 schema 限定名末段、小写。"""
+    return raw.split(".")[-1].strip('"').lower()
+
+
 def init_postgres_schema(conn):
-    """在（已是 lecturelearnloop 库的）PG 连接上幂等建表。"""
+    """在（已是 lecturelearnloop 库的）PG 连接上幂等建表。
+
+    防死锁口径：
+    - 已存在的列/索引、已放宽的 NOT NULL、定义已到位的重建对整条跳过
+      ——稳态下本函数对任何表零锁请求
+      （ALTER COLUMN DROP NOT NULL 即使已可空也拿 AccessExclusive，2026-11-17 事故同源）；
+    - 真正要执行的 DDL 每次尝试前置 lock_timeout 快速失败 + 有界重试（仅锁类错误），
+      且逐条提交即时放锁，禁止多语句攒锁到一个大事务；
+    - 结束后 RESET lock_timeout 并立即提交再归还连接池，防止污染后续业务语句。
+    """
     cur = conn.cursor()
-    for ddl in PG_TABLES:
-        cur.execute(ddl)
-    cur.close()
+    try:
+        have_cols = _existing_columns(cur)
+        have_idx = _existing_index_defs(cur)
+        for ddl in PG_TABLES:
+            m = _RE_ALTER_COL.search(ddl)
+            if m and (_tname(m.group(1)), _tname(m.group(2))) in have_cols:
+                continue  # 列已存在：no-op ALTER 连锁都不请求
+            d = _RE_ALTER_DROPNN.search(ddl)
+            if d and have_cols.get((_tname(d.group(1)), _tname(d.group(2)))) is True:
+                continue  # 已可空：DROP NOT NULL 无需重取大锁
+            dr = _RE_DROP_INDEX.search(ddl)
+            if dr:
+                nm = _tname(dr.group(1))
+                if nm not in have_idx:
+                    continue  # 本来就没有：no-op DROP 不必执行
+                fp = _REBUILD_FINGERPRINT.get(nm)
+                if fp and fp in have_idx[nm]:
+                    continue  # 定义已是新版：重建对整对跳过，稳态零锁无空窗
+                have_idx.pop(nm)  # 旧定义：删后同步，配套 CREATE 重建照跑
+            n = _RE_CREATE_INDEX.search(ddl)
+            if n and _tname(n.group(1)) in have_idx:
+                continue  # 索引已存在：同样跳过
+            _exec_ddl(cur, conn, ddl)
+    finally:
+        try:
+            cur.execute("RESET lock_timeout")
+            conn.commit()  # RESET 必须落地（评审修W2：否则随 close 的 rollback 被抹掉，脏会话回池）
+        except Exception:  # noqa: BLE001 桩连接/异常路径不影响归还
+            pass
+        cur.close()
+
+
+def _existing_columns(cur):
+    """(表,列) → 是否已可空；供 ADD COLUMN / DROP NOT NULL 幂等预检。"""
+    cur.execute("SELECT table_name, column_name, is_nullable FROM information_schema.columns "
+                "WHERE table_schema = current_schema()")
+    return {(r[0].lower(), r[1].lower()): str(r[2]).upper() == "YES"
+            for r in cur.fetchall()}
+
+
+def _existing_index_defs(cur):
+    """索引名 → 定义文本；供幂等跳过与重建对指纹判定。"""
+    cur.execute("SELECT indexname, indexdef FROM pg_indexes "
+                "WHERE schemaname = current_schema()")
+    return {r[0].lower(): str(r[1]) for r in cur.fetchall()}
+
+
+def _exec_ddl(cur, conn, ddl):
+    last: Exception | None = None
+    for attempt in range(DDL_RETRIES):
+        try:
+            # 每次尝试都在事务内重发 SET（评审修W1：池连接非 autocommit，
+            # rollback 会抹掉事务内 SET，循环外发一次则重试裸奔）
+            try:
+                cur.execute("SET lock_timeout = '%d'" % DDL_LOCK_TIMEOUT_MS)
+            except Exception:  # noqa: BLE001 不支持该参数的后端：清事务后照跑
+                conn.rollback()
+            cur.execute(ddl)
+            conn.commit()  # 逐条提交：本条锁立即释放，不累积
+            return
+        except Exception as e:  # noqa: BLE001
+            conn.rollback()
+            if not _is_lock_error(e):
+                raise
+            last = e
+            if attempt < DDL_RETRIES - 1:  # 最后一次失败不再干等（二轮评审 Minor-1）
+                time.sleep(DDL_RETRY_WAIT)
+    raise last
+
+
+def _is_lock_error(e) -> bool:
+    msg = str(e).lower()
+    return ("lock timeout" in msg or "deadlock" in msg
+            or "canceling statement due to lock timeout" in msg)

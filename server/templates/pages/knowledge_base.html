@@ -4,7 +4,9 @@
    + POST /api/kb/errors（手动新增，影子练习记录）+ PUT/DELETE /api/kb/errors/<eid> + POST .../unbind
    + POST /api/knowledge/point-new + PUT /api/knowledge/points/<pid>/description + DELETE /api/knowledge/points/<pid>
    + POST /api/vault/screenshot（图片落盘）+ POST/GET /api/kb/error-ocr（异步识别任务）
-   + POST/GET /api/kb/error-batch（批量新增错题：多图全屏框选 → 逐框裁剪走智能分析管线）。 #}
+   + POST/GET /api/kb/error-batch（批量新增错题：多图全屏框选 → 逐框裁剪走智能分析管线）。
+   + 资料页签（2026-11-17 M1，资料不归属学科）：GET/POST /api/materials + GET/DELETE /api/materials/<id>
+     + POST /api/materials/<id>/retry；pending 行前端 2.5s 轮询状态。 #}
 <link rel="stylesheet" href="/static/vendor/vditor/dist/index.css">
 <script src="/static/vendor/vditor/dist/index.min.js"></script>
 <script src="/static/js/note_vditor.js"></script>
@@ -72,9 +74,10 @@
         <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
             <div class="flex items-center gap-3 min-w-0">
                 <div class="cl-section-title" id="kb-list-title">最近更新的知识点</div>
-                <div id="kb-tabs" class="hidden items-center rounded-clbtn bg-cl-bg p-0.5 border border-cl-border">
+                <div id="kb-tabs" class="flex items-center rounded-clbtn bg-cl-bg p-0.5 border border-cl-border">
                     <button id="kb-tab-points" class="h-7 px-3 rounded-[7px] text-xs font-medium" data-tab="points">知识点</button>
                     <button id="kb-tab-errors" class="h-7 px-3 rounded-[7px] text-xs font-medium" data-tab="errors">错题</button>
+                    <button id="kb-tab-materials" class="h-7 px-3 rounded-[7px] text-xs font-medium" data-tab="materials">资料</button>
                 </div>
             </div>
             <div class="flex items-center gap-2">
@@ -129,6 +132,9 @@
         </div>
     </div>
 
+    <!-- 资料上传（页签「资料」+ 上传按钮触发选择；pdf/md/txt，multipart → POST /api/materials） -->
+    <input type="file" id="kb-material-file" accept=".pdf,.md,.txt" class="hidden">
+
     <!-- 轻提示 -->
     <div id="kb-toast" class="hidden fixed bottom-8 left-1/2 -translate-x-1/2 z-[95] max-w-[80vw] rounded-clbtn px-4 py-2 text-xs shadow-lg"></div>
 </div>
@@ -146,6 +152,8 @@
     var tabsBox = document.getElementById('kb-tabs');
     var tabPtsBtn = document.getElementById('kb-tab-points');
     var tabErrBtn = document.getElementById('kb-tab-errors');
+    var tabMatBtn = document.getElementById('kb-tab-materials');
+    var matFile = document.getElementById('kb-material-file');
     var addBtn = document.getElementById('kb-add-btn');
     var modal = document.getElementById('kb-modal');
     var modalTitle = document.getElementById('kb-modal-title');
@@ -384,6 +392,122 @@
             });
         });
     }
+
+    // —— 资料库页签（M1 2026-11-17：资料属用户不属学科，任意视图可见；状态机 pending/ready/failed）——
+    var matList = [];
+    var matPollTimer = null;
+    function stopMatPoll() { if (matPollTimer) { clearInterval(matPollTimer); matPollTimer = null; } }
+    function fmtChars(n) {
+        n = Number(n) || 0;
+        return n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + ' 万字' : n + ' 字';
+    }
+    function matStatusBadge(m) {
+        if (m.status === 'pending') return '<span class="cl-badge bg-cl-primary-soft text-cl-primary animate-pulse">转换中…</span>';
+        if (m.status === 'failed') return '<span class="cl-badge bg-cl-danger text-white" title="' + esc(m.error) + '">转换失败</span>';
+        return '<span class="cl-badge bg-cl-secondary-soft text-cl-secondary">就绪</span>';
+    }
+    function materialRow(m) {
+        return '<div class="flex items-center gap-4 py-3 border-b border-cl-border last:border-0">'
+            + '<div class="w-9 h-9 rounded-full bg-cl-primary-soft flex items-center justify-center shrink-0">'
+            + '<svg class="w-4 h-4 text-cl-primary" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-library"/></svg></div>'
+            + '<div class="flex-1 min-w-0"><p class="text-sm font-medium text-cl-text truncate">' + esc(m.title) + '</p>'
+            + '<p class="text-xs text-cl-text-3 mt-0.5 flex items-center gap-2 flex-wrap">'
+            + '<span class="cl-badge bg-cl-bg text-cl-text-2">' + esc(String(m.kind || '').toUpperCase()) + '</span>'
+            + matStatusBadge(m)
+            + (m.source === 'conv_temp' ? '<span class="cl-badge bg-cl-bg text-cl-text-3" title="课程生成临时附件，生成成功后自动转正">课程附件</span>' : '')
+            + '<span>' + fmtChars(m.char_count) + ' · ' + esc(relTime(m.created_time)) + '</span>'
+            + (m.status === 'failed' && m.error ? '<span class="text-cl-danger truncate max-w-[40vw]">' + esc(m.error) + '</span>' : '')
+            + '</p></div>'
+            + (m.status === 'ready' ? '<button class="cl-btn-ghost !h-7 !text-[11px] shrink-0" data-mt-view="' + esc(String(m.id)) + '">查看</button>' : '')
+            + (m.status === 'failed' ? '<button class="cl-btn-ghost !h-7 !text-[11px] shrink-0" data-mt-retry="' + esc(String(m.id)) + '">重试</button>' : '')
+            + '<button class="cl-btn-ghost !h-7 !text-[11px] !text-cl-danger shrink-0" data-mt-del="' + esc(String(m.id)) + '">删除</button>'
+            + '</div>';
+    }
+    function loadMaterials() {
+        var my = ++renderToken;
+        stopMatPoll();
+        listBox.innerHTML = '<p class="text-sm text-cl-text-3">正在加载资料…</p>';
+        getJSON('/api/materials').then(function (d) {
+            if (my !== renderToken) return;
+            matList = (d && d.materials) || [];
+            listTitle.textContent = '我的资料库（' + matList.length + '）';
+            if (!matList.length) {
+                listBox.innerHTML = '<div class="cl-empty">'
+                    + '<svg class="w-10 h-10 text-cl-text-3" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-library"/></svg>'
+                    + '<p>还没有上传资料</p><p class="text-xs text-cl-text-3">上传 PDF / Markdown / TXT 资料，之后生成课程时可直接引用它作为学习依据</p></div>';
+            } else {
+                listBox.innerHTML = matList.map(materialRow).join('');
+            }
+            listBox.querySelectorAll('[data-mt-view]').forEach(function (b) {
+                b.addEventListener('click', function () { openMaterialView(b.getAttribute('data-mt-view')); });
+            });
+            listBox.querySelectorAll('[data-mt-retry]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    postJSON('/api/materials/' + encodeURIComponent(b.getAttribute('data-mt-retry')) + '/retry', {})
+                        .then(function () { toast('已重新开始转换'); loadMaterials(); })
+                        .catch(function (e) { toast('重试失败：' + e.message, true); });
+                });
+            });
+            listBox.querySelectorAll('[data-mt-del]').forEach(function (b) {
+                b.addEventListener('click', function () { delMaterial(b.getAttribute('data-mt-del')); });
+            });
+            // 有转换中的行 → 轮询刷新（片段被 SPA 摘除时自动停）
+            if (matList.some(function (m) { return m.status === 'pending'; })) {
+                matPollTimer = setInterval(function () {
+                    if (!document.body.contains(listBox)) { stopMatPoll(); return; }
+                    loadMaterials();
+                }, 2500);
+            }
+        }).catch(function (e) {
+            if (my !== renderToken) return;
+            listBox.innerHTML = '<p class="text-sm text-cl-danger">资料加载失败：' + esc(e.message) + '</p>';
+        });
+    }
+    // 查看：只读 MD+KaTeX 渲染（不引入 Vditor 编辑）；toc_json 有缓存才显示目录
+    function openMaterialView(mid) {
+        getJSON('/api/materials/' + encodeURIComponent(mid)).then(function (d) {
+            var m = (d && d.material) || {};
+            var toc = null;
+            try { toc = m.toc_json ? JSON.parse(m.toc_json) : null; } catch (e) { toc = null; }
+            var body = '<div class="text-xs text-cl-text-3 mb-2">' + fmtChars(m.char_count)
+                + (Number(m.ref_count) > 0 ? ' · 被 ' + m.ref_count + ' 个学习目标引用' : '') + '</div>'
+                + (toc ? '<details class="mb-2 rounded-clbtn border border-cl-border bg-cl-bg px-3 py-2 text-xs text-cl-text-2"><summary>目录</summary><pre class="whitespace-pre-wrap mt-1">' + esc(JSON.stringify(toc, null, 2)) + '</pre></details>' : '')
+                + '<div id="kbm-mat-md" class="kb-error-md text-sm text-cl-text leading-relaxed break-words max-h-[56vh] overflow-y-auto rounded-clbtn border border-cl-border bg-cl-bg p-4"></div>';
+            openModal('资料：' + (m.title || ''), body, function () { /* 点确定即关闭 */ }, '关闭');
+            var el = document.getElementById('kbm-mat-md');
+            if (el) renderMdInto(el, m.text_md || '');
+        }).catch(function (e) { toast('资料加载失败：' + e.message, true); });
+    }
+    // 删除：先取 detail 的 ref_count，有引用时明示（M4 打磨成本提示，此处先提示引用数）
+    function delMaterial(mid) {
+        getJSON('/api/materials/' + encodeURIComponent(mid)).then(function (d) {
+            var m = (d && d.material) || {};
+            var n = Number(m.ref_count || 0);
+            var tip = '删除资料「' + (m.title || '') + '」？' + (n ? '\n有 ' + n + ' 个学习目标还在用它，删除后这些课程的生成依据会丢失。' : '');
+            if (!confirm(tip)) return;
+            postJSON('/api/materials/' + encodeURIComponent(mid), {}, 'DELETE').then(function () {
+                toast('资料已删除');
+                loadMaterials();
+            }).catch(function (e) { toast('删除失败：' + e.message, true); });
+        }).catch(function (e) { toast('删除失败：' + e.message, true); });
+    }
+    // 上传：multipart 即传即返 pending，随后轮询转换状态
+    matFile.addEventListener('change', function (ev) {
+        var f = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
+        if (!f) return;
+        var fd = new FormData();
+        fd.append('file', f);
+        fetch('/api/materials', { method: 'POST', headers: { 'Authorization': 'Bearer ' + tk() }, body: fd })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j || !j.success) throw new Error((j && j.error) || '上传失败');
+                var d = j.data || {};
+                toast(d.dedup ? '相同内容的资料已存在，未重复入库' : '上传成功，正在转换文字…');
+                state.tab = 'materials';
+                renderTab();
+            }).catch(function (e) { toast('上传失败：' + e.message, true); });
+    });
 
     // —— 弹窗基建 ——
     function openModal(title, bodyHtml, onOk, okLabel) {
@@ -1350,14 +1474,17 @@
 
     // —— 页签与数据装载 ——
     function syncTabUi() {
-        var on = !!state.subject;
-        tabsBox.classList.toggle('hidden', !on);
-        tabsBox.classList.toggle('flex', on);
-        addBtn.classList.toggle('hidden', !on);
-        var pts = state.tab === 'points';
-        tabPtsBtn.className = 'h-7 px-3 rounded-[7px] text-xs font-medium ' + (pts ? 'bg-cl-surface text-cl-primary shadow-sm' : 'text-cl-text-2');
-        tabErrBtn.className = 'h-7 px-3 rounded-[7px] text-xs font-medium ' + (!pts ? 'bg-cl-surface text-cl-primary shadow-sm' : 'text-cl-text-2');
-        addBtn.textContent = pts ? '+ 新增知识点' : '+ 新增错题';
+        // 页签条常显：资料页签属用户维度，不依赖选中学科（R3 裁定）
+        tabsBox.classList.remove('hidden');
+        tabsBox.classList.add('flex');
+        var mat = state.tab === 'materials';
+        addBtn.classList.toggle('hidden', !(mat || state.subject));
+        var active = 'h-7 px-3 rounded-[7px] text-xs font-medium bg-cl-surface text-cl-primary shadow-sm';
+        var idle = 'h-7 px-3 rounded-[7px] text-xs font-medium text-cl-text-2';
+        tabPtsBtn.className = (state.tab === 'points' ? active : idle);
+        tabErrBtn.className = (state.tab === 'errors' ? active : idle);
+        tabMatBtn.className = (mat ? active : idle);
+        addBtn.textContent = mat ? '+ 上传资料' : (state.tab === 'errors' ? '+ 新增错题' : '+ 新增知识点');
     }
     function loadPoints() {
         var my = ++renderToken;
@@ -1387,17 +1514,21 @@
     }
     function renderTab() {
         syncTabUi();
+        if (state.tab === 'materials') { loadMaterials(); return; }
         if (!state.subject) return; // 全部科目只读视图由 renderPoints 承担
         if (state.tab === 'points') loadPoints(); else loadErrors();
     }
-    tabPtsBtn.addEventListener('click', function () { state.tab = 'points'; renderTab(); });
-    tabErrBtn.addEventListener('click', function () { state.tab = 'errors'; renderTab(); });
+    tabPtsBtn.addEventListener('click', function () { stopMatPoll(); state.tab = 'points'; renderTab(); });
+    tabErrBtn.addEventListener('click', function () { stopMatPoll(); state.tab = 'errors'; renderTab(); });
+    tabMatBtn.addEventListener('click', function () { state.tab = 'materials'; renderTab(); });
     addBtn.addEventListener('click', function () {
+        if (state.tab === 'materials') { matFile.click(); return; }
         if (state.tab === 'points') openPointModal(null); else openErrorModal(null);
     });
 
     window.kbShowSubject = function (subject) {
         state.subject = subject;
+        if (state.tab === 'materials') state.tab = 'points'; // 点学科即看学科内容；资料页签不属学科
         grid.querySelectorAll('[data-subj]').forEach(function (c) {
             var on = c.getAttribute('data-subj') === subject;
             c.classList.toggle('ring-1', on);
@@ -1412,6 +1543,7 @@
         grid.querySelectorAll('[data-subj]').forEach(function (c) {
             c.classList.remove('ring-1'); c.classList.remove('ring-cl-primary/40');
         });
+        if (state.tab === 'materials') { loadMaterials(); return; } // 资料视图与学科无关，不切 recent 列表
         var recent = allPointsCache.slice().sort(function (a, b) {
             return String(b.created_time || '').localeCompare(String(a.created_time || ''));
         }).slice(0, 20);
@@ -1508,6 +1640,13 @@
 #kb-point-list .kb-error-md td, #kb-point-list .kb-error-md th { border: 1px solid var(--cl-border, #e5e5e5); padding: 2px 8px; }
 #kb-point-list .kb-error-md pre { background: rgba(0,0,0,0.05); border-radius: 8px; padding: 8px; overflow-x: auto; }
 #kb-point-list .kb-error-md code { font-size: 12px; }
+
+/* 资料查看弹窗 MD 紧凑化（与错题列表同口径；弹窗不在 #kb-point-list 内，需单独规则） */
+#kb-modal .kb-error-md > :first-child { margin-top: 0; }
+#kb-modal .kb-error-md > :last-child { margin-bottom: 0; }
+#kb-modal .kb-error-md p { margin: 0.4em 0; }
+#kb-modal .kb-error-md img { max-width: 100%; border-radius: 8px; border: 1px solid var(--cl-border, #e5e5e5); }
+#kb-modal .kb-error-md pre { background: rgba(0,0,0,0.05); border-radius: 8px; padding: 8px; overflow-x: auto; }
 
 /* 批量框选层：画框态光标与选题框（颜色走 cl 变量，与全局主题一致） */
 /* z-index 硬编码兜底：写进模板自有样式，不受客户端旧 cl.css 缓存吞掉 z-[92] 新类影响（客户现场：框选层被弹窗盖住） */

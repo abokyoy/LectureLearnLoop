@@ -1,0 +1,22 @@
+<!-- 2026-10-30 S1 微课页（知识点→微课）：列表 + 课程详情双形态，渲染器 bootMicroCourse 在 pm_pages.js。
+     直达旗标 pm_pending_course（知识点落地页/薄弱报告「讲这个薄弱点」写入，10s 过期，同 pm_pending_point 契约）。
+     数据源：/api/micro-course/*；生成中每 3s 轮询详情端点（逐页增量落库，天然抗重启）。
+     quiz 页作答复用公共引擎 pmPractice + submitPointPractice 桥（判分+错题入池+FSRS 闭环）。 -->
+<div class="cl-page cl-page-wide space-y-5" data-pm-page="micro_course">
+
+    <!-- 面包屑：列表态=我的微课；详情态=返回链接 + 课程标题 -->
+    <nav id="mc-crumb" class="flex items-center gap-1 text-[13px] text-cl-text-2 flex-wrap" aria-label="面包屑"></nav>
+
+    <!-- 主体挂载点：列表卡/课程头部/页签导航/页内容 全部由渲染器产出 -->
+    <div data-role="main">
+        <p class="text-sm text-cl-text-3 py-6">加载中…</p>
+    </div>
+</div>
+<!-- MD 管线（与 knowledge_point.html 同口径：本地 vendor 副本防 CDN 挂起白屏）：
+     marked + DOMPurify sanitize + KaTeX 公式回填（MdRender），禁止裸 innerHTML -->
+<script src="/static/js/vendor/marked.min.js"></script>
+<script src="/static/js/vendor/purify.min.js"></script>
+<link rel="stylesheet" href="/static/vendor/vditor/dist/js/katex/katex.min.css">
+<script src="/static/vendor/vditor/dist/js/katex/katex.min.js"></script>
+<script src="/static/js/md_render.js"></script>
+<script src="/static/js/pm_pages.js"></script>

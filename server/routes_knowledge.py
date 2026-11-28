@@ -1248,29 +1248,30 @@ def get_config():
             return ""
         return "•" * 8 + v[-4:]
 
+    _sel = str(cfg.get("llm_provider") or "").strip()
     safe = {
-        "llm_provider": cfg.get("llm_provider"),
-        # DeepSeek（当前唯一提供商）
+        "llm_provider": _sel,
+        # DeepSeek（系统槽位提供商之一，选中态按实况，2026-11-17 报错/显示诚实化）
         "deepseek_api_key": _mask(cfg.get("deepseek_api_key")),
         "deepseek_model": cfg.get("deepseek_model"),
         "deepseek_api_url": cfg.get("deepseek_api_url"),
-        "deepseek_is_selected": True,
+        "deepseek_is_selected": _sel == "DeepSeek",
         # 其余提供商（保留键位防前端 undefined；已废弃但表单需要）
         "ollama_model": cfg.get("ollama_model", ""),
         "ollama_api_url": cfg.get("ollama_api_url", ""),
-        "ollama_is_selected": False,
+        "ollama_is_selected": _sel == "Ollama",
         "gemini_api_key": "",
         "gemini_model": cfg.get("gemini_model", ""),
-        "gemini_is_selected": False,
+        "gemini_is_selected": _sel == "Gemini",
         "qwen_api_key": "",
         "qwen_model": cfg.get("qwen_model", ""),
         "qwen_api_url": cfg.get("qwen_api_url", ""),
-        "qwen_is_selected": False,
+        "qwen_is_selected": _sel == "Qwen",
         # 智谱 GLM（Coding Plan，2026-11-11 新增）
         "glm_api_key": _mask(cfg.get("glm_api_key")),
         "glm_model": cfg.get("glm_model", ""),
         "glm_api_url": cfg.get("glm_api_url", ""),
-        "glm_is_selected": cfg.get("llm_provider") == "GLM",
+        "glm_is_selected": _sel == "GLM",
         # 运行时设置
         "summary_mode": cfg.get("summary_mode", "auto"),
         "auto_summary_interval": cfg.get("auto_summary_interval", 60),

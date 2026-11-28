@@ -13,6 +13,10 @@
 <!-- 追问笔记树轮 2026-11-12：笔记编辑用 Vditor（与知识库描述编辑同件，vendor 本地加载） -->
 <link rel="stylesheet" href="/static/vendor/vditor/dist/index.css">
 <script src="/static/vendor/vditor/dist/index.min.js"></script>
+<!-- 汉字逐笔写标题（Sitor 借鉴轮 Phase 0 2026-11-23）：宿主取笔画+注入脚本生成器，与黑板同件同口径 -->
+<script src="/static/js/tb_glyphs.js"></script>
+<!-- ops 剧本渲染器（Sitor 借鉴轮 Phase 1）：纯数据板书剧本的固定 SVG 逐笔渲染，与黑板同件 -->
+<script src="/static/js/tb_ops.js"></script>
 <div id="cgRoot" class="flex gap-4 h-full min-h-[560px] p-4">
     <!-- 左：目标列表 240px -->
     <div class="w-[240px] shrink-0 flex flex-col gap-2">
@@ -50,9 +54,9 @@
     </div>
 </div>
 
-<!-- 新建目标弹窗：目标描述 + 学科（下拉可新建，复用 /api/subjects） -->
+<!-- 新建目标对话框（2026-11-17 M2 形态：目标+学科(首项个人学习)+资料(📎上传/@库选)+时长+档位+真实阶段进度） -->
 <div id="cgModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40">
-    <div class="w-[420px] rounded-cl border border-cl-border bg-cl-surface p-5 shadow-lg">
+    <div class="w-[480px] max-h-[92vh] overflow-y-auto rounded-cl border border-cl-border bg-cl-surface p-5 shadow-lg">
         <h3 class="text-[15px] font-semibold text-cl-text mb-4">新建学习目标</h3>
         <label class="block text-[13px] text-cl-muted mb-1">学习目标（至少 4 个字）</label>
         <textarea id="cgGoalText" rows="3" placeholder="例如：系统掌握机器学习的基础理论与常见模型"
@@ -63,15 +67,61 @@
             <input id="cgNewSubjectInput" placeholder="新学科名称"
                    class="w-full px-3 py-2 rounded-clbtn border border-cl-border text-[13px]"/>
         </div>
-        <label class="flex items-center gap-2 text-[13px] text-cl-muted mb-4 cursor-pointer">
+        <label class="flex items-center gap-2 text-[13px] text-cl-muted mb-3 cursor-pointer">
             <input id="cgCreateSubjectChk" type="checkbox"/> 新建学科
         </label>
+        <!-- 参考资料（可选）：📎即传即转临时附件 / @选个人库就绪资料（R3 资料不归属学科） -->
+        <div class="flex items-center gap-2 mb-1">
+            <span class="text-[13px] text-cl-muted">参考资料（可选）</span>
+            <button id="cgMatUploadBtn" type="button"
+                    class="flex items-center gap-1 px-2 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary hover:border-cl-primary transition-colors">
+                <svg class="w-3.5 h-3.5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-file-plus"/></svg>上传
+            </button>
+            <button id="cgMatPickBtn" type="button"
+                    class="flex items-center gap-1 px-2 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary hover:border-cl-primary transition-colors">
+                <svg class="w-3.5 h-3.5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-file-text"/></svg>资料
+            </button>
+            <input type="file" id="cgMatFile" accept=".pdf,.md,.txt" class="hidden"/>
+        </div>
+        <div id="cgMatChips" class="flex flex-wrap gap-1.5 mb-2"></div>
+        <div id="cgMatPick" class="hidden mb-2 max-h-40 overflow-y-auto rounded-clbtn border border-cl-border"></div>
+        <div class="flex items-center gap-2 mb-2">
+            <label class="text-[13px] text-cl-muted shrink-0" for="cgMinutesInput">学习时长</label>
+            <input id="cgMinutesInput" type="number" min="15" max="12000" step="5" placeholder="分钟数"
+                   class="w-24 px-3 py-1.5 rounded-clbtn border border-cl-border text-[13px] focus:outline-none focus:ring-2 focus:ring-cl-primary/30"/>
+            <span class="text-[13px] text-cl-muted">分钟</span>
+            <span class="text-[11px] text-cl-muted">15~12000，留空为不限定；AI 据此控制课程体量</span>
+        </div>
+        <!-- 课程形态（2026-11-24 裁定）：<1h 只能单节课，≥1h 二选一，不限定默认体系化 -->
+        <div id="cgKindRow" class="flex items-center gap-3 mb-2">
+            <span class="text-[13px] text-cl-muted shrink-0">课程形态</span>
+            <label class="cg-kind-l flex items-center gap-1 text-[13px] cursor-pointer"><input type="radio" name="cgKind" value="system" checked/> 体系化课程</label>
+            <label class="cg-kind-l flex items-center gap-1 text-[13px] cursor-pointer"><input type="radio" name="cgKind" value="single"/> 单节课</label>
+            <span id="cgKindNote" class="text-[11px] text-cl-muted"></span>
+        </div>
+        <div id="cgFocusRow" class="mb-3">
+            <span class="block text-[13px] text-cl-muted mb-1">相关度档位</span>
+            <div class="flex gap-3 text-[13px]">
+                <label class="cg-focus-l flex items-center gap-1 cursor-pointer"><input type="radio" name="cgFocus" value="strict"/> 严格</label>
+                <label class="cg-focus-l flex items-center gap-1 cursor-pointer"><input type="radio" name="cgFocus" value="point"/> 以点带面</label>
+                <label class="cg-focus-l flex items-center gap-1 cursor-pointer"><input type="radio" name="cgFocus" value="extend"/> 拓展</label>
+            </div>
+            <p id="cgFocusNote" class="text-[11px] text-cl-muted mt-1"></p>
+        </div>
+        <!-- 生成进度（R10 异步任务真实阶段）：提交后显示，done 自动关窗 -->
+        <div id="cgGenProg" class="hidden mb-3">
+            <div class="flex justify-between text-[11px] text-cl-muted mb-1">
+                <span id="cgGenStage">任务已提交</span><span id="cgGenPct">0%</span></div>
+            <div class="h-1.5 rounded-full bg-cl-surface-2 overflow-hidden">
+                <div id="cgGenBar" class="h-full bg-cl-primary transition-all duration-300" style="width:2%"></div>
+            </div>
+        </div>
         <p id="cgModalErr" class="text-[12px] text-red-600 mb-2 hidden"></p>
         <div class="flex justify-end gap-2">
             <button id="cgModalCancel" class="px-3 py-1.5 rounded-clbtn text-[13px] text-cl-muted hover:bg-cl-surface-2 border border-cl-border">取消</button>
             <button id="cgModalOk" class="px-4 py-1.5 rounded-clbtn text-[13px] bg-cl-primary text-white hover:opacity-90 disabled:opacity-50">生成课程</button>
         </div>
-        <p id="cgGenNote" class="text-[11px] text-cl-muted mt-3">课程结构由 AI 生成，将按现有规则消耗积分</p>
+        <p id="cgGenNote" class="text-[11px] text-cl-muted mt-3">课程结构由 AI 生成，将按现有规则消耗积分；资料原文会随生成一并提交模型。</p>
     </div>
 </div>
 
@@ -170,7 +220,7 @@
                 + '" data-gid="' + g.id + '">'
                 + '<div class="font-medium text-cl-text truncate">' + cgEsc(g.goal_text) + '</div>'
                 + '<div class="flex items-center justify-between mt-1">'
-                + '<span class="text-[11px] text-cl-muted">' + cgEsc(g.subject_name) + ' · ' + cgEsc(g.status) + '</span>'
+                + '<span class="text-[11px] text-cl-muted">' + cgEsc(g.subject_name === '__personal__' ? '个人学习' : g.subject_name) + ' · ' + cgEsc(g.status) + '</span>'
                 + '<button class="cg-del hidden text-[11px] text-red-500 group-hover:inline" data-gid="' + g.id + '">删除</button>'
                 + '</div></div>';
         }).join('');
@@ -204,45 +254,215 @@
     // 卡片状态文案（与图例同口径，避免直接暴露英文状态码）
     var CG_STATUS_CN = { 'new': '未开始', 'pretested': '前测完成', 'content_ready': '课文就绪', 'learned': '已学', 'done': '已完成' };
 
-    // ---------------- 新建目标弹窗 ----------------
+    // ---------------- 新建目标对话框（2026-11-17 M2：资料+时长+档位+R10 异步进度） ----------------
+    var CG_FOCUS_NOTE = { strict: '严格档：只出资料里能指认出处的原题原文', point: '以点带面档：在资料范围内深挖，不超纲', extend: '拓展档：资料当起点，放开发挥' };
+    var CG_STAGE_CN = { convert: '正在转换资料', toc: '正在建立资料目录', generate: '正在生成课程结构', audit: '正在对账覆盖度', save: '正在保存课程', done: '完成' };
+    var cgLibCache = [];                      // 个人库资料列表（打开弹窗时刷新）
+    var cgMatSel = { lib: [], temp: [] };     // lib:[{id,title}] temp:[{id,title,status}]（temp=conv_temp 临时附件，R2）
+
+    function cgHasMats() { return (cgMatSel.lib.length + cgMatSel.temp.length) > 0; }
+    function syncFocusRow() {
+        var on = cgHasMats();
+        document.querySelectorAll('#cgFocusRow input[name=cgFocus]').forEach(function (r) { r.disabled = !on; });
+        document.querySelectorAll('#cgFocusRow .cg-focus-l').forEach(function (l) {
+            l.classList.toggle('opacity-40', !on);
+            l.classList.toggle('cursor-pointer', on); l.classList.toggle('cursor-not-allowed', !on);
+        });
+        var note = $('cgFocusNote');
+        if (!on) { note.textContent = '引用资料后档位可选（不带资料的目标与以前一样生成）'; return; }
+        var checked = document.querySelector('#cgFocusRow input[name=cgFocus]:checked');
+        note.textContent = CG_FOCUS_NOTE[checked ? checked.value : 'point'] || '';
+    }
+    function cgMinutesVal() { var v = parseInt($('cgMinutesInput').value, 10); return isNaN(v) ? 0 : v; }
+    // 时长→形态联动（2026-11-24 裁定）：不限定只能体系化；<60 分强制单节；
+    // 60~480 分二选一；超 480 分（单节 8 节×60 分钟上限）回到体系化。
+    // 边界值与后端同源（goal_gen_service：MIN_STUDY_MINUTES=15 / MIN_SYSTEM_MINUTES=60 /
+    // MAX_STUDY_MINUTES=12000；course_service：SINGLE_MAX_MINUTES=480），改后端需同步此处及输入框 min/max。
+    function syncKindRow() {
+        var m = cgMinutesVal();
+        var sys = document.querySelector('#cgKindRow input[name=cgKind][value=system]');
+        var one = document.querySelector('#cgKindRow input[name=cgKind][value=single]');
+        if (!sys || !one) return;
+        one.disabled = !m;
+        if (!m) sys.checked = true;
+        if (m && m < 60) one.checked = true;
+        if (m >= 60 && one.checked && m > 480) sys.checked = true;
+        document.querySelectorAll('#cgKindRow .cg-kind-l').forEach(function (l) {
+            var dis = l.querySelector('input').disabled;
+            l.classList.toggle('opacity-40', dis);
+            l.classList.toggle('cursor-pointer', !dis); l.classList.toggle('cursor-not-allowed', dis);
+        });
+        $('cgKindNote').textContent = !m ? '单节课需先设定时长，不限定按体系化生成'
+            : (m < 60 ? '不满 1 小时只支持单节课'
+            : (m > 480 ? '单节课最长 480 分钟（8 小时），超出只能体系化课程' : ''));
+    }
+    function matChipHtml(m, kind) {
+        var st = kind === 'temp' ? (m.status === 'ready' ? '已转换' : m.status === 'failed' ? '转换失败' : '转换中…') : '库内';
+        var tone = m.status === 'failed' ? 'border-red-300 text-red-600' : 'border-cl-border text-cl-muted';
+        return '<span class="cg-mat-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-clbtn border text-[12px] ' + tone + '" data-mid="' + m.id + '" data-kind="' + kind + '">'
+            + cgEsc(m.title) + '<span class="opacity-60">' + st + '</span>'
+            + '<button type="button" class="cg-mat-x hover:text-red-500" title="移除">×</button></span>';
+    }
+    function renderMatChips() {
+        $('cgMatChips').innerHTML = cgMatSel.temp.map(function (m) { return matChipHtml(m, 'temp'); }).join('')
+            + cgMatSel.lib.map(function (m) { return matChipHtml(m, 'lib'); }).join('');
+        syncFocusRow();
+    }
+    function loadLibMats() {
+        return cgGet('/api/materials').then(function (d) { cgLibCache = d.materials || []; renderMatPick(); })
+            .catch(function () { $('cgMatPick').innerHTML = '<div class="px-3 py-2 text-[12px] text-red-500">资料库加载失败</div>'; });
+    }
+    function renderMatPick() {
+        var picked = {}; cgMatSel.lib.forEach(function (m) { picked[m.id] = 1; });
+        $('cgMatPick').innerHTML = cgLibCache.length
+            ? cgLibCache.map(function (m) {
+                var ok = m.status === 'ready';
+                return '<label class="flex items-center gap-2 px-3 py-1.5 text-[12px] '
+                    + (ok ? 'hover:bg-cl-primary-soft/50 cursor-pointer' : 'opacity-50') + '">'
+                    + '<input type="checkbox" class="cg-mat-ck" data-mid="' + m.id + '" data-title="' + cgEsc(m.title) + '"'
+                    + (ok ? '' : ' disabled') + (picked[m.id] ? ' checked' : '') + '/>'
+                    + '<span class="truncate">' + cgEsc(m.title) + '</span>'
+                    + '<span class="ml-auto shrink-0 text-cl-muted">' + (ok ? (m.char_count || 0) + ' 字' : m.status === 'pending' ? '转换中…' : '失败') + '</span></label>';
+            }).join('')
+            : '<div class="px-3 py-2 text-[12px] text-cl-muted">资料库还没有资料：可点「上传」，或到知识库「资料」页签添加</div>';
+    }
+    function pollTemp(m) {
+        // 临时附件转换轮询（2.5s；行已移除/片段已摘除即停，同知识库防片段拆除口径）
+        if (m.status !== 'pending') return;
+        setTimeout(function () {
+            var box = document.getElementById('cgMatChips');
+            if (!box || !document.body.contains(box) || cgMatSel.temp.indexOf(m) < 0) return;
+            cgGet('/api/materials/' + m.id).then(function (d) {
+                if (cgMatSel.temp.indexOf(m) < 0) return;
+                m.status = d.material.status; m.error = d.material.error;
+                m.chars = d.material.char_count || 0;   // 成本预估按转后字数计（M4）
+                renderMatChips(); pollTemp(m);
+            }).catch(function () { });
+        }, 2500);
+    }
+    // 成本预估（M4，§5.4）：生成前按已选资料字数与阶段估算积分，用户确认后再提交；
+    // 汇率口径从 /api/credits/balance 取（默认 4000 token/积分，取不到不阻断提交）
+    var cgTokRatio = 4000;
+    function cgSelChars() {
+        var chars = 0, byId = {};
+        cgLibCache.forEach(function (m) { byId[m.id] = m.char_count || 0; });
+        cgMatSel.lib.forEach(function (m) { chars += byId[m.id] || 0; });
+        cgMatSel.temp.forEach(function (m) { chars += m.chars || 0; });
+        return chars;
+    }
     function openModal() {
         $('cgModal').classList.remove('hidden'); $('cgModal').classList.add('flex');
         $('cgModalErr').classList.add('hidden');
         $('cgGoalText').value = '';
+        $('cgMatChips').innerHTML = ''; $('cgMatPick').classList.add('hidden');
+        $('cgGenProg').classList.add('hidden'); $('cgMatFile').value = '';
+        cgMatSel = { lib: [], temp: [] };
+        $('cgMinutesInput').value = '';
+        var k0 = document.querySelector('#cgKindRow input[name=cgKind][value=system]');
+        if (k0) k0.checked = true;   // 默认体系化（2026-11-24 裁定）
+        syncKindRow();
+        var r0 = document.querySelector('#cgFocusRow input[name=cgFocus][value=point]');
+        if (r0) r0.checked = true;   // 默认「以点带面」（最常用档）
+        syncFocusRow();
         cgGet('/api/subjects').then(function (list) {
             var arr = Array.isArray(list) ? list : (list && list.subjects) || [];
             var sel = $('cgSubjectSel');
-            sel.innerHTML = arr.map(function (s) {
-                var name = typeof s === 'string' ? s : (s.subject_name || s.name || '');
-                return '<option value="' + cgEsc(name) + '">' + cgEsc(name) + '</option>';
-            }).join('') || '<option value="">（暂无学科，请勾选新建）</option>';
-        }).catch(function () { /* 学科拉取失败不挡新建学科路径 */ });
+            // R3：个人学习为固定首项独立空间（不归属学科，不建学科档）
+            sel.innerHTML = '<option value="__personal__">个人学习（不归属学科）</option>'
+                + arr.map(function (s) {
+                    var name = typeof s === 'string' ? s : (s.subject_name || s.name || '');
+                    return '<option value="' + cgEsc(name) + '">' + cgEsc(name) + '</option>';
+                }).join('');
+        }).catch(function () {
+            $('cgSubjectSel').innerHTML = '<option value="__personal__">个人学习（不归属学科）</option>';
+        });
+        loadLibMats();
+        cgGet('/api/credits/balance').then(function (d) {
+            if (d && Number(d.credits_token_ratio) > 0) cgTokRatio = Number(d.credits_token_ratio);
+        }).catch(function () { });
     }
     function closeModal() { $('cgModal').classList.add('hidden'); $('cgModal').classList.remove('flex'); }
+    function modalErr(msg) { var e = $('cgModalErr'); e.textContent = msg; e.classList.remove('hidden'); }
 
     function submitGoal() {
         var chk = $('cgCreateSubjectChk').checked;
         var subject = chk ? ($('cgNewSubjectInput').value || '').trim() : $('cgSubjectSel').value;
         var goalText = ($('cgGoalText').value || '').trim();
-        var errBox = $('cgModalErr');
-        errBox.classList.add('hidden');
-        if (goalText.length < 4) { errBox.textContent = '学习目标至少 4 个字'; errBox.classList.remove('hidden'); return; }
-        if (!subject) { errBox.textContent = '请选择或填写归属学科'; errBox.classList.remove('hidden'); return; }
-        var okBtn = $('cgModalOk');
-        okBtn.disabled = true; okBtn.textContent = '生成中…（AI 编排课程结构）';
-        cgPost('/api/course/goals', { subject_name: subject, goal_text: goalText }).then(function (d) {
-            closeModal();
-            goals.unshift(d.goal); curGoal = d.goal;
-            curTree = { goal: d.goal, modules: d.modules, progress: d.progress };
-            renderGoals();
-            $('cgEmptyState').classList.add('hidden');
-            switchCgView('map');
+        $('cgModalErr').classList.add('hidden');
+        if (goalText.length < 4) { modalErr('学习目标至少 4 个字'); return; }
+        if (!subject) { modalErr('请选择或填写归属学科'); return; }
+        if (cgMatSel.temp.some(function (m) { return m.status === 'failed'; })) { modalErr('有附件转换失败，请移除后重新上传'); return; }
+        var focusEl = document.querySelector('#cgFocusRow input[name=cgFocus]:checked');
+        var minutes = cgMinutesVal();
+        if (minutes && (minutes < 15 || minutes > 12000)) { modalErr('学习时长须在 15~12000 分钟之间'); return; }
+        var kindEl = document.querySelector('#cgKindRow input[name=cgKind]:checked');
+        var payload = {
+            subject_name: subject, goal_text: goalText,
+            study_minutes: minutes,
+            course_kind: kindEl ? kindEl.value : 'system',
+            material_ids: cgMatSel.lib.map(function (m) { return m.id; }),
+            temp_uploads: cgMatSel.temp.map(function (m) { return m.id; })
+        };
+        if (cgHasMats() && focusEl) payload.focus_mode = focusEl.value;
+        // M4 成本预估提示：带资料才弹（无资料链路与一期一样不打扰）；
+        // 估算口径：结构阶段输入≈资料字数（清单路线另减）、输出≈数千字，取区间明示
+        var chars = cgHasMats() ? cgSelChars() : 0;
+        if (chars) {
+            var lo = Math.max(0.1, Math.round((chars + 4000) / cgTokRatio * 10) / 10);
+            var hi = Math.round((2 * chars + 12000) / cgTokRatio * 10) / 10;
+            if (!confirm('已选资料约 ' + chars + ' 字，本次生成预计消耗约 '
+                + lo + '~' + hi + ' 积分（课文内容与题目在进入学习时才逐课生成、另行计费）。继续生成？')) return;
+        }
+        var okBtn = $('cgModalOk'), cancelBtn = $('cgModalCancel');
+        okBtn.disabled = true; cancelBtn.disabled = true; okBtn.textContent = '生成中…';
+        $('cgGenProg').classList.remove('hidden'); setGenProg('convert', 2);
+        // R10 统一异步：受理→轮询真实阶段；失败不落库可改参重提
+        cgPost('/api/course/goals', payload).then(function (d) {
+            pollTask(d.task_id);
         }).catch(function (e) {
-            var msg = e.status === 402 ? '积分不足：' + e.message : e.message;
-            errBox.textContent = msg; errBox.classList.remove('hidden');
-        }).finally(function () {
-            okBtn.disabled = false; okBtn.textContent = '生成课程';
+            modalErr(e.status === 402 ? '积分不足：' + e.message : e.message);
+            okBtn.disabled = false; cancelBtn.disabled = false; okBtn.textContent = '生成课程';
+            $('cgGenProg').classList.add('hidden');
         });
+    }
+    function setGenProg(stage, pct) {
+        $('cgGenStage').textContent = CG_STAGE_CN[stage] || stage || '处理中…';
+        $('cgGenPct').textContent = (pct || 0) + '%';
+        $('cgGenBar').style.width = Math.max(2, pct || 0) + '%';
+    }
+    function pollTask(taskId) {
+        var okBtn = $('cgModalOk'), cancelBtn = $('cgModalCancel');
+        function back() {
+            okBtn.disabled = false; cancelBtn.disabled = false; okBtn.textContent = '生成课程';
+        }
+        function step() {
+            // 片段被摘除（用户切页）→ 停轮询；后台任务照常完成落库，回页后从列表可见
+            if (!document.body.contains(okBtn)) return;
+            cgGet('/api/course/goals/task/' + taskId).then(function (d) {
+                var t = d.task;
+                if (t.status === 'running') { setGenProg(t.stage, t.pct); setTimeout(step, 1200); return; }
+                back();
+                if (t.status === 'done') {
+                    setGenProg('done', 100);
+                    closeModal();
+                    goals.unshift(t.goal); curGoal = t.goal;
+                    renderGoals();
+                    $('cgEmptyState').classList.add('hidden');
+                    selectGoal(t.goal.id);   // 课程树重读（带资料徽章），与列表同源
+                    return;
+                }
+                // error 终态：积分不足单独话术（含余额），其余透传真实原因
+                modalErr(t.credits_insufficient
+                    ? '积分不足，无法生成课程（当前余额 ' + t.credit_balance + '），充值后重试'
+                    : (t.error || '生成失败'));
+                $('cgGenProg').classList.add('hidden');
+            }).catch(function (e) {
+                back();
+                $('cgGenProg').classList.add('hidden');
+                modalErr('任务查询失败：' + e.message);
+            });
+        }
+        step();
     }
 
     // 课程地图：A-Learn 式栏目流——模块从左到右成列，列内课文从上到下堆叠，列自动伸展铺满整页；
@@ -255,8 +475,22 @@
         var html = ['<div class="px-1 py-1">'];
         html.push('<div class="flex items-baseline gap-3 mb-3 flex-wrap">'
             + '<span class="text-[15px] font-semibold text-cl-text">' + cgEsc((tree.goal && tree.goal.goal_text) || '学习目标') + '</span>'
-            + '<span class="text-[12px] text-cl-muted">' + cgEsc((tree.goal && tree.goal.subject_name) || '') + '</span>'
+            + '<span class="text-[12px] text-cl-muted">' + cgEsc(tree.goal && tree.goal.subject_name === '__personal__' ? '个人学习' : (tree.goal && tree.goal.subject_name) || '') + '</span>'
+            // M2 §7：带资料生成的课程顶部「基于：xxx」徒章（资料已删展示占位名）
+            + ((tree.materials && tree.materials.length)
+                ? '<span class="text-[11px] px-1.5 py-0.5 rounded-clbtn bg-cl-surface-2 text-cl-muted border border-cl-border">基于：'
+                  + tree.materials.map(function (x) { return cgEsc(x.title); }).join('、') + '</span>'
+                : '')
             + '<span class="text-[12px] text-cl-primary font-medium">进度 ' + p.done + '/' + p.total + '</span></div>');
+        // M3/R8：严格档对账后仍有未覆盖考点 → 顶部明示清单 + 一键补齐（走 complete-coverage，续生成再耗积分）
+        var gapArr = (tree.goal && tree.goal.coverage_gap) || [];
+        if (gapArr.length) {
+            var gnames = gapArr.slice(0, 6).map(function (x) { return cgEsc(x.item); }).join('、');
+            if (gapArr.length > 6) gnames += ' 等 ' + gapArr.length + ' 条';
+            html.push('<div class="flex items-center justify-between gap-2 mb-3 rounded-cl border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">'
+                + '<span class="min-w-0">严格档对账后仍有 <b>' + gapArr.length + '</b> 个资料考点未被课文覆盖：' + gnames + '</span>'
+                + '<button class="cg-gap-fill shrink-0 px-2 py-0.5 rounded-clbtn text-[11px] border border-amber-400 bg-white text-amber-700 hover:bg-amber-100">继续补齐</button></div>');
+        }
         html.push('<div id="cgMapCols" class="flex gap-3 items-start overflow-x-auto pb-2">');
         (tree.modules || []).forEach(function (m, i) {
             var ls = m.lessons || [];
@@ -564,152 +798,232 @@
             });
         });
     }
-    // ---------------- 图文结合：课级两展示位（原理图/交互实验，routes_courses /visual 链） ----------------
-    // 同课文已有产物直接内嵌直显（零成本）；没有才点击现生成（一次 LLM，之后永久复用）；
-    // 作业表与黑板同张，轮询复用 GET /api/board/explain/<job_id>；iframe 沙箱口径同黑板原理图弹窗。
-    var VIS_KINDS = ['principle', 'lab'];
-    var VIS_META = {
-        principle: { label: '原理图', btn: '生成原理图' },
-        lab: { label: '交互实验', btn: '生成实验' }
-    };
-    var visState = {}, visHasContent = true, visTimer = null, cgVisSink = {};
-    // 展示位高度回报消息口：只认已注册且仍在文档的 iframe，高度范围守卫防伪造/垃圾值
+    // ---------------- 图文结合：课级统一资产只读展示（G2 2026-11-19）----------------
+    // 数据源收敛为 lesson_assets（2026-11-25 裁定：AI 课程数量由 AI 规划，硬护栏 8 + 实验 1），
+    // 黑板投屏与此处消费同一份产物。课文落库即自动起工（routes_courses._open_lesson_assets），
+    // 历史课文无资产 → 「生成本课 AI 课程」一次触发全量生成；每张 ready 可「重做这张」。
+    // 术语（2026-11-25 用户裁定）：对用户的名字从「原理图」改为「AI 课程」，后端 kind=principle 不动。
+    var visAssets = [], visTimer = null, visOpened = {}, cgVisSink = {};
+    // 手动起工后的「规划中」态：plan_and_open 只同步过闸，规划/插行全在后台线程
+    // （LLM 外呼十几秒起步），这期间清单还是空——旧版只刷一次 fetchVis 就停轮，
+    // 用户看到的就是「点了没反应」（2026-11-26 用户实弹反馈修复）
+    var visOpening = false, visOpenAt = 0, visOpenNote = '';
+    var VIS_LABEL = { principle: 'AI 课程', lab: '交互实验' };
+    // 实验卡高度回报消息口：只认已注册且仍在文档的 iframe，高度范围守卫防伪造/垃圾值
     window.addEventListener('message', function (ev) {
         var d = ev.data; if (!d || !d.cgVis) return;
         var f = cgVisSink[d.cgVis]; if (!f || !f.isConnected) return;
         var h = Math.round(Number(d.h)); if (!(h > 60 && h <= 8000)) return; // 8000 硬顶：超长图文页也够，同时封死异常爬升
-        f.style.height = (h + 8) + 'px'; // 小边距防底部裁切；只在内容真溢出时报高（见注入侧），vh 型内容不会循环增长
+        f.style.height = (h + 8) + 'px';
     });
-    function visReset() {
-        visState = {}; visHasContent = true;
-        VIS_KINDS.forEach(function (k) { visState[k] = { state: 'none', opened: false, jobId: null, view: null, error: '', startedAt: 0, rechecking: false }; });
-        if (visTimer) { clearTimeout(visTimer); visTimer = null; }
-    }
+    function visIsOpen(a) { return visOpened[a.id] !== false; } // 默认展开，收起才记 false
     function loadVisuals() {
         var bar = $('cgVisualBar');
         if (!bar || !flow) return;
-        visReset(); paintVis(); // 先画收起占位，查库回来后刷新（查库失败不拖课文）
-        apiGet('/api/course/lessons/' + flow.lid + '/visual').then(function (d) {
-            if (!flow || !document.getElementById('cgVisualBar')) return;
-            visHasContent = d.has_content !== false;
-            VIS_KINDS.forEach(function (k) {
-                var v = (d.visual || {})[k];
-                if (v && v.state === 'done') { visState[k].state = 'done'; visState[k].view = v; visState[k].opened = true; }
-            });
-            paintVis();
-        }).catch(function () { /* 状态查询失败：保持可点生成，静默降级 */ });
+        visAssets = []; visOpened = {};
+        visOpening = false; visOpenNote = '';   // 换课文清手动起工态
+        paintVis();  // 先画占位，查库回来刷新（查库失败不拖课文）
+        fetchVis();
     }
-    function visIframe(kind) {
+    function fetchVis() {
+        if (!flow) return;
+        var lid = flow.lid;
+        apiGet('/api/lesson/assets/detail?lid=' + lid).then(function (d) {
+            if (!flow || flow.lid !== lid || !document.getElementById('cgVisualBar')) return;
+            visAssets = (d && d.items) || [];
+            if (visOpening && visAssets.length) { visOpening = false; visOpenNote = ''; } // 规划落地，回到正常清单态
+            if (visOpening && Date.now() - visOpenAt > 180000) {  // 3 分钟规划未落地（限流/模型慢）：诚实收场，不无限转
+                visOpening = false;
+                visOpenNote = '规划超时未出结果（模型可能在限流），可稍后重进本页或再点一次';
+            }
+            paintVis();
+            // 生成期开轮、全终态停轮（防常开轮询旧坑）：轻查 detail 直到无 planned/generating；
+            // 手动起工后的「规划中」窗口同样开轮，直到行出现/超时才停
+            var busy = visOpening || visAssets.some(function (a) { return a.state === 'planned' || a.state === 'generating'; });
+            if (busy && !visTimer) visTimer = setTimeout(function () { visTimer = null; fetchVis(); }, 4000);
+        }).catch(function () { /* 清单查询失败静默：不打断课文 */ });
+    }
+    // AI 课程分步播放器：单个 canvas_html 舞台 iframe + mc-step 消息逐步推进（口径同黑板舞台/
+    // 微课五期 stepPlay）；每步 caption 字幕 + narration 口播文本同步显示
+    function visSimDoc(html, extra) {
+        html = String(html || '');
+        var shim = '<scr' + 'ipt>window.onerror=function(m){parent.postMessage({t:"mc-sim-err",m:String(m).slice(0,160)},"*")};</scr' + 'ipt>' +
+            // 笔画数据+__hw 渲染器（TBGlyphs.build 产出），与 shim 同点注入 srcdoc
+            (extra || '');
+        var i = html.indexOf('</head>'); if (i >= 0) return html.slice(0, i) + shim + html.slice(i);
+        return shim + html;
+    }
+    function visPrinciple(a) {
+        var c = a.content || {}, steps = c.steps || [];
+        var wrap = document.createElement('div'); wrap.className = 'flex flex-col gap-2';
         var f = document.createElement('iframe');
-        f.setAttribute('sandbox', 'allow-scripts');
-        f.setAttribute('referrerpolicy', 'no-referrer');
-        f.title = VIS_META[kind].label;
-        f.className = 'w-full border border-cl-border rounded-cl bg-white';
-        f.style.height = '420px'; // 首次高度回报前的兑底值，回报后按内容真实高度撑满（完全展开轮 2026-11-13：用户裁定不要垂直滚动拉杆）
+        f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer');
+        f.title = a.title || 'AI 课程'; f.className = 'w-full border border-cl-border rounded-cl bg-white';
+        f.style.height = '380px';
+        // Phase 1 双轨分流（口径同黑板 renderStage）：ops 非空走固定渲染器，旧产物回 canvas 轨
+        var stageHtml = (c.ops && c.ops.length && window.TBOps)
+            ? TBOps.doc({ title: c.title || a.title || '', steps: c.steps, ops: c.ops })
+            : (c.canvas_html || '');
+        // 标题逐笔：先取笔画再设 srcdoc（build 恒 resolve，不阻塞挂载；iframe 未设 srcdoc 前 onload 不会提前触发，推步靠下方 render 定时 + onload 双保险）
+        // 评审 W-3：笔画字符集必须按生成标题（画布里 T 的原文）取，a.title 只是规划标题，两者常不同
+        var prep = (window.TBGlyphs && TBGlyphs.build(c.title || a.title || '')) || Promise.resolve('');
+        prep.then(function (extra) { f.srcdoc = visSimDoc(stageHtml, extra); });
+        var cur = 0;
+        var post = function () { if (f.contentWindow) { try { f.contentWindow.postMessage({ t: 'mc-step', i: cur, n: steps.length, caption: (steps[cur] && steps[cur].caption) || '' }, '*'); } catch (e) { /* 未就绪 */ } } };
+        f.onload = post;
+        var cap = document.createElement('div'); cap.className = 'text-[12px] text-cl-text-2 min-h-[1.5em]';
+        var nar = document.createElement('div'); nar.className = 'text-[12px] text-cl-muted leading-6';
+        var ctrl = document.createElement('div'); ctrl.className = 'flex items-center gap-2';
+        var prev = document.createElement('button'); prev.type = 'button'; prev.textContent = '上一步';
+        prev.className = 'px-2.5 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary disabled:opacity-40 disabled:cursor-not-allowed';
+        var next = document.createElement('button'); next.type = 'button'; next.textContent = '下一步';
+        next.className = 'px-2.5 py-1 rounded-clbtn text-[12px] bg-cl-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed';
+        var ind = document.createElement('span'); ind.className = 'text-[12px] text-cl-muted ml-auto';
+        var render = function () {
+            cap.textContent = (steps[cur] && steps[cur].caption) || '';
+            nar.textContent = (steps[cur] && steps[cur].narration) || '';
+            ind.textContent = steps.length ? ((cur + 1) + ' / ' + steps.length) : '';
+            prev.disabled = cur <= 0; next.disabled = cur >= steps.length - 1; post();
+        };
+        prev.addEventListener('click', function () { if (cur > 0) { cur--; render(); } });
+        next.addEventListener('click', function () { if (cur < steps.length - 1) { cur++; render(); } });
+        ctrl.appendChild(prev); ctrl.appendChild(next); ctrl.appendChild(ind);
+        wrap.appendChild(f); wrap.appendChild(cap); wrap.appendChild(nar); wrap.appendChild(ctrl);
+        if (!steps.length) cap.textContent = '（这张 AI 课程没有分步内容）';
+        else setTimeout(render, 80);   // 待 iframe 载入后推第 0 步（onload 亦兜底重推）
+        return wrap;
+    }
+    function visLab(a) {
+        var f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer');
+        f.title = a.title || '交互实验'; f.className = 'w-full border border-cl-border rounded-cl bg-white';
+        f.style.height = '420px'; // 首次高度回报前的兑底值，回报后按内容真实高度撑满
         var token = 'cgv' + (window.crypto && crypto.getRandomValues ? crypto.getRandomValues(new Uint32Array(1))[0].toString(36) : Math.random().toString(36).slice(2));
-        Object.keys(cgVisSink).forEach(function (t) { if (!cgVisSink[t].isConnected) delete cgVisSink[t]; }); // 清掉已移除的旧框，防注册表只增
         cgVisSink[token] = f;
-        // sandbox 无 allow-same-origin → srcdoc 是独立 origin，父页读不到 contentDocument，
-        // 只能由注入脚本 postMessage 报高；口径：只在 scrollHeight 真溢出当前视口(+4)时才报——
-        // 定高内容一次撑到位；min-height:100vh 型内容撑到位后 scrollHeight≈clientHeight 自动闭嘴，
-        // 不会「变高→再报→再变高」循环爬升（评审 Minor-1，vh 写法在产物里很常见）；变高只长不缩，防抖动
+        // sandbox 无 allow-same-origin → srcdoc 独立 origin，父页读不到 contentDocument，只能由
+        // 注入脚本 postMessage 报高；只在真溢出当前视口(+4)时报，定高一次撑到位、vh 型自动闭嘴不循环爬升
         var inj = '<scr' + 'ipt>(function(){function rep(){var de=document.documentElement,sh=Math.max(de.scrollHeight,document.body?document.body.scrollHeight:0);if(sh>de.clientHeight+4){try{parent.postMessage({cgVis:"' + token + '",h:sh},"*");}catch(e){}}}window.addEventListener("load",rep);document.addEventListener("DOMContentLoaded",rep);if(window.ResizeObserver){try{new ResizeObserver(rep).observe(document.documentElement);}catch(e){}}setInterval(rep,1500);})();</scr' + 'ipt>';
-        f.srcdoc = String((visState[kind].view || {}).html || '') + inj;
+        f.srcdoc = String((a.content || {}).html || '') + inj;
         return f;
     }
     function paintVis() {
         var bar = $('cgVisualBar');
-        if (!bar) return;
-        var pendHtml = '<span class="text-[11px] text-cl-muted animate-pulse">生成中…（普通生成约 1 分钟，深度重画 3~6 分钟，可先继续读课文）</span>';
-        bar.innerHTML = VIS_KINDS.map(function (k) {
-            var s = visState[k], m = VIS_META[k];
-            var badge = s.state === 'done' ? '<span class="text-[11px] font-normal text-green-600">✓ 已生成' + ((s.view && s.view.seq) ? ' · v' + s.view.seq : '') + '</span>'
-                : s.state === 'generating' ? pendHtml
-                : s.state === 'failed' ? '<span class="text-[11px] font-normal text-red-500">' + cgEsc(s.error || '生成失败') + '</span>'
-                : '<span class="text-[11px] font-normal text-cl-muted">尚未生成</span>';
-            var acts = '';
-            if (s.state === 'none' || s.state === 'failed') {
-                acts = visHasContent
-                    ? '<button class="cg-vis-go px-2.5 py-1 rounded-clbtn text-[12px] bg-cl-primary text-white hover:opacity-90" data-kind="' + k + '">' + m.btn + '（生成一次按量计费，之后永久复用）</button>'
-                    : '<span class="text-[11px] text-cl-muted">课文正文生成后即可配图</span>';
-            } else if (s.state === 'done') {
-                acts = '<button class="cg-vis-toggle px-2 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary" data-kind="' + k + '">' + (s.opened ? '收起' : '展开') + '</button>'
-                    + '<button class="cg-vis-refresh px-2 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary" data-kind="' + k + '" title="开深度思考重画一版（再消耗一次生成，新版本替换当前）">深度重画</button>';
+        if (!bar) { paintTeachBadge(); return; }
+        paintTeachBadge();
+        Object.keys(cgVisSink).forEach(function (t) { if (!cgVisSink[t].isConnected) delete cgVisSink[t]; }); // 清掉已移除旧框，防注册表只增
+        if (!visAssets.length) {
+            if (visOpening) { // 后台规划中：给明确反馈，不再假死回空态按钮
+                bar.innerHTML = '<div class="rounded-cl border border-cl-border bg-cl-surface px-3 py-2.5 flex items-center gap-2 text-[13px] text-cl-muted">'
+                    + '<span class="inline-block w-3.5 h-3.5 border-2 border-cl-primary border-t-transparent rounded-full animate-spin"></span>'
+                    + '<span>AI 课程规划中…（通常十几秒到一分钟，出清单会自动显示，可先继续读课文）</span></div>';
+                return;
             }
-            var warn = (s.state === 'done' && s.view && s.view.warning) ? '<div class="mx-3 mb-1 text-[11px] text-amber-600">⚠ ' + cgEsc(s.view.warning) + '</div>' : '';
+            // 历史课文无资产：只读展空态 + 手动起工（起课自动链错过时补一次）
+            bar.innerHTML = '<div class="rounded-cl border border-cl-border bg-cl-surface px-3 py-2.5 flex items-center gap-2 text-[13px] text-cl-muted">'
+                + '<span>本课还没有 AI 课程（起课时未生成）' + (visOpenNote ? '<br>' + cgEsc(visOpenNote) : '') + '</span>'
+                + '<button id="cgVisOpen" class="ml-auto px-2.5 py-1 rounded-clbtn text-[12px] bg-cl-primary text-white hover:opacity-90">生成本课 AI 课程（按实际生成计量计费）</button>'
+                + '</div>';
+            var ob = $('cgVisOpen');
+            if (ob) ob.addEventListener('click', function () { visOpenAll(ob); });
+            return;
+        }
+        bar.innerHTML = visAssets.map(function (a, idx) {
+            var label = VIS_LABEL[a.kind] || a.kind;
+            var badge = a.state === 'ready' ? '<span class="text-[11px] font-normal text-green-600">✓ 已生成</span>'
+                : a.state === 'generating' ? '<span class="text-[11px] font-normal text-cl-muted animate-pulse">生成中…（约 1 分钟，可先继续读课文）</span>'
+                : a.state === 'planned' ? '<span class="text-[11px] font-normal text-cl-muted animate-pulse">排队中…</span>'
+                : '<span class="text-[11px] font-normal text-red-500">' + cgEsc(a.error || '生成失败') + '</span>';
+            var acts = '';
+            if (a.state === 'ready') {
+                acts = '<button class="cg-vis-toggle px-2 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary" data-idx="' + idx + '">' + (visIsOpen(a) ? '收起' : '展开') + '</button>';
+            }
+            if (a.state === 'ready' || a.state === 'error') {
+                acts += '<button class="cg-vis-redo px-2 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary" data-idx="' + idx + '" title="重画这一张（再消耗一次生成，新版本覆盖当前）">重做这张</button>';
+            }
+            var warn = (a.state === 'ready' && a.content && a.content.warning) ? '<div class="mx-3 mb-1 text-[11px] text-amber-600">⚠ ' + cgEsc(a.content.warning) + '</div>' : '';
             return '<div class="cg-vis-card rounded-cl border border-cl-border bg-cl-surface">'
                 + '<div class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-cl-text">'
-                + '<svg class="w-4 h-4 opacity-60" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-' + (k === 'lab' ? 'flask-conical' : 'lightbulb') + '"/></svg>'
-                + m.label + badge + '<span class="ml-auto flex gap-1.5">' + acts + '</span></div>' + warn
-                + '<div class="cg-vis-slot' + (s.opened ? '' : ' hidden') + ' px-3 pb-3"></div></div>';
+                + '<svg class="w-4 h-4 opacity-60" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-' + (a.kind === 'lab' ? 'flask-conical' : 'lightbulb') + '"/></svg>'
+                + '<span class="shrink-0">' + label + '</span>'
+                + '<span class="truncate min-w-0">' + cgEsc(a.title || label) + '</span>' + badge
+                + '<span class="ml-auto flex gap-1.5 shrink-0">' + acts + '</span></div>' + warn
+                + '<div class="cg-vis-slot' + (visIsOpen(a) ? '' : ' hidden') + '" data-idx="' + idx + '"></div></div>';
         }).join('');
-        VIS_KINDS.forEach(function (k, i) {
-            var s = visState[k];
-            if (s.state !== 'done' || !s.opened) return;
-            var slot = bar.querySelectorAll('.cg-vis-slot')[i];
-            if (slot) slot.appendChild(visIframe(k));
+        bar.querySelectorAll('.cg-vis-slot').forEach(function (slot) {
+            var a = visAssets[Number(slot.getAttribute('data-idx'))];
+            if (!a || a.state !== 'ready' || !visIsOpen(a)) return;
+            slot.className = 'cg-vis-slot px-3 pb-3';   // 去 hidden 后补回内边距
+            slot.appendChild(a.kind === 'lab' ? visLab(a) : visPrinciple(a));
         });
-        bar.querySelectorAll('.cg-vis-go').forEach(function (b) { b.addEventListener('click', function () { visStart(this.getAttribute('data-kind'), false); }); });
-        bar.querySelectorAll('.cg-vis-refresh').forEach(function (b) { b.addEventListener('click', function () { visStart(this.getAttribute('data-kind'), true); }); });
         bar.querySelectorAll('.cg-vis-toggle').forEach(function (b) {
             b.addEventListener('click', function () {
-                var k = this.getAttribute('data-kind');
-                visState[k].opened = !visState[k].opened; paintVis();
+                var a = visAssets[Number(this.getAttribute('data-idx'))];
+                if (a) { visOpened[a.id] = !visIsOpen(a); paintVis(); }
             });
         });
+        bar.querySelectorAll('.cg-vis-redo').forEach(function (b) {
+            b.addEventListener('click', function () { visRedo(Number(this.getAttribute('data-idx')), this); });
+        });
     }
-    function visStart(kind, refresh) {
+    // 进课徽标（2026-11-25 裁定：按钮不禁但明显警示）：数据直接复用 fetchVis 轮询回的
+    // visAssets，不另发请求；只统计 principle 行（lab 不计入警示与放映清单，plan 假定口径）。
+    function visPending() {
+        return visAssets.filter(function (a) {
+            return a.kind === 'principle' && a.state !== 'ready';
+        }).length;
+    }
+    function paintTeachBadge() {
+        var b = $('cgTeachBadge');
+        if (!b) return;
+        var ps = visAssets.filter(function (a) { return a.kind === 'principle'; });
+        if (!ps.length) { b.textContent = ''; return; }
+        var ready = ps.filter(function (a) { return a.state === 'ready'; }).length;
+        var busy = ps.some(function (a) { return a.state === 'planned' || a.state === 'generating'; });
+        var err = ps.filter(function (a) { return a.state === 'error'; }).length;
+        if (ready === ps.length) { b.textContent = 'AI 课程 ' + ready + '/' + ps.length + ' 已就绪'; b.className = 'text-[11px] text-green-600'; }
+        else if (busy) { b.textContent = 'AI 课程生成中… ' + ready + '/' + ps.length + ' 已就绪'; b.className = 'text-[11px] text-amber-600 animate-pulse'; }
+        else { b.textContent = 'AI 课程 ' + ready + '/' + ps.length + ' 就绪，' + err + ' 张失败'; b.className = 'text-[11px] text-red-500'; }
+    }
+    function visOpenAll(btn) {
         if (!flow) return;
+        if (btn) { btn.disabled = true; btn.textContent = '开工中…'; }
+        visOpenNote = '';
         var lid = flow.lid;
-        apiPost('/api/course/lessons/' + lid + '/visual/' + kind, { refresh: !!refresh }).then(function (d) {
+        apiPost('/api/lesson/assets/open', { lid: lid }).then(function (d) {
             if (!flow || flow.lid !== lid) return;
-            var j = (d && d.job) || {}, s = visState[kind];
-            if (j.state === 'done') { s.state = 'done'; s.view = j; s.opened = true; s.jobId = null; s.error = ''; } // 库命中秒回（reused="cache"）
-            else if (j.state === 'failed') { s.state = 'failed'; s.error = j.error || '暂时开不了工'; s.jobId = null; }
-            else { s.state = 'generating'; s.jobId = j.job_id; s.startedAt = Date.now(); s.error = ''; }
+            // 后端快速闸的拒因如实播报（plan_and_open 同步段：credits/no_material/material_error；
+            // reused=已有行）——不再把拒绝伪装成成功
+            var reason = (d && d.reason) || '';
+            if (reason === 'credits') {
+                visOpenNote = '积分不足，无法起工——请先充值后再点';
+            } else if (reason === 'no_material' || reason === 'material_error') {
+                visOpenNote = '课文素材取不到，无法生成——确认课文已写好后重试';
+            } else if (d && (d.started || reason === 'opening')) {
+                // started=本次起工成功；opening=早前点击的规划还在飞（在飞闸拒双开）——同样进规划中态
+                visOpening = true; visOpenAt = Date.now();   // 后台规划中：开轮等行出现
+            }
             paintVis();
-            if (s.state === 'generating' && !visTimer) visTimer = setTimeout(visTick, 4000);
+            fetchVis();   // reused/拒因也要把库内实况拉回来（reused 时直接出清单）
         }).catch(function (e) {
-            var s = visState[kind];
-            s.error = (e && e.message) || '暂时开不了工，稍后再试';
-            if (s.state !== 'done') s.state = 'failed'; // 拒收/扣分失败：已完成的旧图不受影响
-            paintVis();
+            if (btn) { btn.disabled = false; btn.textContent = '生成本课 AI 课程（按实际生成计量计费）'; }
+            if (flow && flow.lid === lid && document.getElementById('cgVisualBar')) {
+                var t = document.createElement('div');
+                t.className = 'text-[12px] text-red-500 mt-1';
+                t.textContent = '开工失败：' + ((e && e.message) || e);
+                $('cgVisualBar').appendChild(t);
+            }
         });
     }
-    function visTick() {
-        visTimer = null;
-        if (!flow || !document.getElementById('cgVisualBar')) return;
-        var pend = VIS_KINDS.filter(function (k) { return visState[k].state === 'generating' && visState[k].jobId; });
-        if (!pend.length) return;
+    function visRedo(idx, btn) {
+        var a = visAssets[idx];
+        if (!a || !flow) return;
         var lid = flow.lid;
-        Promise.all(pend.map(function (k) {
-            return apiGet('/api/board/explain/' + visState[k].jobId)
-                .then(function (d) { return [k, (d && d.job) || {}]; })
-                .catch(function () { return [k, {}]; }); // 作业过期/网络抖动：本轮跳过，下轮再查或到点超时
-        })).then(function (pairs) {
-            if (!flow || flow.lid !== lid) return;
-            pairs.forEach(function (pr) {
-                var s = visState[pr[0]], j = pr[1];
-                if (s.state !== 'generating') return;
-                if (j.state === 'done') { s.state = 'done'; s.view = j; s.opened = true; s.jobId = null; }
-                else if (j.state === 'failed') { s.state = 'failed'; s.error = j.error || '生成失败，请重试'; s.jobId = null; }
-                else if (Date.now() - s.startedAt > 660000 && !s.rechecking) {
-                    // 后端预算思考模式 600s 硬终态，660s 仍无终态只可能是服务重启/job 表回收丢了记账，
-                    // 而产物很可能已落库（实弹铁证 2026-11-13：346s/370s 真成功被旧 300s 闸门误判假超时）——
-                    // 到点不直接判死，先查库兜底：有 done 产物直接显示，确实没有才报中断
-                    s.rechecking = true;
-                    var lid2 = flow.lid;
-                    apiGet('/api/course/lessons/' + lid2 + '/visual').then(function (d2) {
-                        if (!flow || flow.lid !== lid2) return;
-                        var v2 = (d2.visual || {})[pr[0]];
-                        if (v2 && v2.state === 'done') { s.state = 'done'; s.view = v2; s.opened = true; }
-                        else { s.state = 'failed'; s.error = '生成中断（服务可能重启过），请再点一次'; }
-                        s.jobId = null; s.rechecking = false; paintVis();
-                    }).catch(function () { if (!flow || flow.lid !== lid2) return; s.state = 'failed'; s.error = '生成中断，请再点一次'; s.jobId = null; s.rechecking = false; paintVis(); });
-                }
-            });
-            paintVis();
-            if (VIS_KINDS.some(function (k) { return visState[k].state === 'generating'; })) visTimer = setTimeout(visTick, 4000);
+        if (btn) { btn.disabled = true; btn.textContent = '重做中…'; }
+        apiPost('/api/lesson/assets/refresh', { id: a.id, deep: false }).then(function () {
+            if (flow && flow.lid === lid) fetchVis();   // 该行已置 generating，fetchVis 会自动开轮
+        }).catch(function (e) {
+            if (btn) { btn.disabled = false; btn.textContent = '重做这张'; }
+            alert('重做失败：' + ((e && e.message) || e));
         });
     }
     function buildToc(mdEl) {
@@ -1124,15 +1438,23 @@
         box.innerHTML = '<p class="text-[11px] text-cl-muted mb-1">知识点提取</p>'
             + '<div id="cgExtractHist" class="mb-1.5"></div>'
             + '<button id="cgExtractGoBtn" class="w-full px-2 py-1.5 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary hover:border-cl-primary transition-colors">从课文提取知识点</button>'
-            + '<button id="cgLessonTeachBtn" class="w-full mt-1.5 px-2 py-1.5 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary hover:border-cl-primary transition-colors">让 AI 老师讲课</button>'
+            + '<div class="mt-1.5 flex items-center gap-2">'
+            + '<button id="cgLessonTeachBtn" class="flex-1 px-2 py-1.5 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:text-cl-primary hover:border-cl-primary transition-colors">让 AI 老师讲课</button>'
+            + '<span id="cgTeachBadge" class="shrink-0"></span></div>'
             + '<div id="cgClassHist" class="mt-1.5"></div>'
             + '<div id="cgExtractOut" class="mt-2"></div>';
         loadExtractHistory();
         loadClassHistory();
+        paintTeachBadge();   // 面板重建即用现有 visAssets 画徽标，不等下轮轮询
         // 目标导向课程轮：整堂课时指派进小黑板（同框选「请老师讲课」链），
         // 老师取料时现取课文注入指导语；学生到黑板说「开始讲课吧」即讲这堂课
         $('cgLessonTeachBtn').addEventListener('click', function () {
             var btn = this;
+            // 2026-11-25 用户裁定：AI 课程没全部就绪时不禁按钮，但弹明显警示确认；
+            // 无资产行（老课文）不弹——assign 懒起工兼平现链路，全 ready 直接进（现行为）
+            if (visAssets.length && visPending()) {
+                if (!window.confirm('本课 AI 课程还有 ' + visPending() + ' 张没生成好（含失败可重做），现在进课堂可能没课件。仍要进课吗？')) return;
+            }
             btn.disabled = true;
             cgPost('/api/board/assign', { kind: 'lesson', lesson_id: flow.lid }).then(function () {
                 if (global.goMenu) { global.goMenu('teacher_board'); }
@@ -1660,9 +1982,60 @@
     $('cgNewGoalBtn').addEventListener('click', openModal);
     $('cgModalCancel').addEventListener('click', closeModal);
     $('cgModalOk').addEventListener('click', submitGoal);
+    // 时长自由输入 → 课程形态联动（留空/改值即刷单选可用性与提示）
+    $('cgMinutesInput').addEventListener('input', syncKindRow);
+    document.querySelectorAll('#cgKindRow input[name=cgKind]').forEach(function (r) {
+        r.addEventListener('change', syncKindRow);
+    });
     $('cgCreateSubjectChk').addEventListener('change', function () {
         $('cgNewSubjectRow').classList.toggle('hidden', !this.checked);
         $('cgSubjectSel').classList.toggle('hidden', this.checked);
+    });
+    // M2 资料选择：📎即传即转即显 chip / @个人库弹层多选 / 档位联动
+    $('cgMatUploadBtn').addEventListener('click', function () { $('cgMatFile').click(); });
+    $('cgMatPickBtn').addEventListener('click', function () {
+        var box = $('cgMatPick');
+        box.classList.toggle('hidden');
+        if (!box.classList.contains('hidden')) loadLibMats();
+    });
+    $('cgMatFile').addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        this.value = '';
+        if (!f) return;
+        var fd = new FormData();
+        fd.append('file', f, f.name);
+        fd.append('source', 'conv_temp');   // R2 临时附件：生成链裁决转正/丢弃
+        fetch('/api/materials', { method: 'POST', headers: { 'Authorization': 'Bearer ' + cgTk() }, body: fd })
+            .then(cgUnwrap).then(function (d) {
+                var m = { id: d.material.id, title: d.material.title, status: d.material.status };
+                cgMatSel.temp.push(m);
+                renderMatChips(); pollTemp(m);
+            }).catch(function (e) { modalErr('上传失败：' + e.message); });
+    });
+    $('cgMatChips').addEventListener('click', function (ev) {
+        var x = ev.target.closest('.cg-mat-x');
+        if (!x) return;
+        var chip = x.closest('.cg-mat-chip'), mid = +chip.getAttribute('data-mid');
+        if (chip.getAttribute('data-kind') === 'temp') {
+            cgMatSel.temp = cgMatSel.temp.filter(function (m) { return m.id !== mid; });
+            // 移除即尝试删附件行（pending 行后端拒 409 则静默留待处理，防孤儿数据）
+            cgDelete('/api/materials/' + mid).catch(function () { });
+        } else {
+            cgMatSel.lib = cgMatSel.lib.filter(function (m) { return m.id !== mid; });
+            renderMatPick();
+        }
+        renderMatChips();
+    });
+    $('cgMatPick').addEventListener('change', function (ev) {
+        var ck = ev.target.closest('.cg-mat-ck');
+        if (!ck) return;
+        var mid = +ck.getAttribute('data-mid');
+        if (ck.checked) { if (!cgMatSel.lib.some(function (m) { return m.id === mid; })) cgMatSel.lib.push({ id: mid, title: ck.getAttribute('data-title') }); }
+        else cgMatSel.lib = cgMatSel.lib.filter(function (m) { return m.id !== mid; });
+        renderMatChips();
+    });
+    document.querySelectorAll('#cgFocusRow input[name=cgFocus]').forEach(function (r) {
+        r.addEventListener('change', syncFocusRow);
     });
     $('cgGoalList').addEventListener('click', function (ev) {
         var del = ev.target.closest('.cg-del');
@@ -1700,6 +2073,19 @@
     global.cgMmEnsure = cgMmEnsure;
     global.cgSelectGoal = selectGoal;
     $('cgMapHolder').addEventListener('click', function (ev) {
+        // M3 一键补齐：追生成后 selectGoal 重读树（gap 残余/清空均由后端重对账决定）
+        var gb = ev.target.closest && ev.target.closest('.cg-gap-fill');
+        if (gb) {
+            if (gb.disabled || !curGoal) return;
+            gb.disabled = true; gb.textContent = '补齐中…';
+            cgPost('/api/course/goals/' + curGoal.id + '/complete-coverage', {}).then(function () {
+                selectGoal(curGoal.id);
+            }).catch(function (e) {
+                gb.disabled = false; gb.textContent = '继续补齐';
+                alert(e.status === 402 ? '积分不足：' + e.message : ('补齐失败：' + (e.message || e)));
+            });
+            return;
+        }
         // 考试只认「模块考」按钮（旧版点整块模块头即开考，误触代价高，改掉）
         var eb = ev.target.closest && ev.target.closest('.cg-map-exam');
         if (eb) { global.openModuleExam(Number(eb.getAttribute('data-mid'))); return; }
