@@ -50,13 +50,23 @@ pip install -r server/requirements.txt
 
 # 2) 配置密钥：复制模板，填真实值
 Copy-Item server/.env.example server/.env
-# 编辑 server/.env，至少填：
-#   SERVER_PORT=9992          ← 本机实际运行端口（默认模板写 6001，本项目用 9992）
-#   JWT_SECRET=<自己生成一个随机串>
-#   DEEPSEEK_API_KEY=<你的 DeepSeek 密钥>
-#   PG_PASSWORD=<本机 PostgreSQL 密码>
-#   VL_API_KEY=<硅基流动视觉模型密钥，错题分析用>
-#   DB_BACKEND=postgres
+
+# 【必需·4 项】缺任一后端无法正常登录/调用，详见 server/config.py：
+#   JWT_SECRET=<自己生成一个随机串>        ← 登录令牌签名，空则鉴权失效
+#   DEEPSEEK_API_KEY=<你的 DeepSeek 密钥>   ← 默认 LLM 提供商（课程生成/对话）
+#   PG_PASSWORD=<本机 PostgreSQL 密码>       ← 连数据库；后端 DB 强制 PostgreSQL
+#   VL_API_KEY=<硅基流动密钥>               ← 错题智能分析的视觉大模型（api.siliconflow.cn）
+
+# 【必须改】SERVER_PORT=9992
+#   config.py 默认就是 9992，但 .env.example 模板写的是 6001，复制后不改会跑成 6001
+
+# 注：DB_BACKEND 在 config.py 里写死为 postgres，不是 .env 项，设了也没用
+
+# 【按功能选填】不填后端仍能启动，只是对应功能不可用：
+#   DEEPGRAM_API_KEY=…    语音转写（网课录音转文字）
+#   PADDLE_OCR_TOKEN=…    文件导入的 OCR 解析
+#   GLM_API_KEY=…         若把 LLM 槽位切到智谱 GLM Coding Plan
+#   XZ_MCP_ENDPOINT=…     小智硬件黑板语音桥
 
 # 3) 确保 PostgreSQL 里有 lecturelearnloop 库（首次需建库）
 #    psql -U postgres -c "CREATE DATABASE lecturelearnloop;"
@@ -136,7 +146,7 @@ powershell -ExecutionPolicy Bypass -File .\server\tests\p7_package.ps1
 1. **代理导致 git/npm/pip 不通** → 见第 2 节直连参数，或启动 V2RAYN。
 2. **端口不是 5000，是 9992** → 以 `server/.env` 的 `SERVER_PORT` 为准。
 3. **密钥文件不在仓库里** → `.env` / `mcp.json` 要自己建，否则后端起不来或 LLM 调用失败。
-4. **数据库要用 PostgreSQL** → `DB_BACKEND` 若退回 sqlite 会静默建空库，出现「数据丢失」假象。
+4. **数据库必须是 PostgreSQL** → config.py 写死 `DB_BACKEND=postgres`（无 sqlite 回退）。新机器要装好 PostgreSQL、建 `lecturelearnloop` 库、`.env` 里 `PG_PASSWORD` 填对，否则后端一连库就报错。
 5. **PowerShell 不支持 `&&`** → 命令用 `;` 分隔。
 
 ---
