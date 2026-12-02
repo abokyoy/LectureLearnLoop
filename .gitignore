@@ -59,6 +59,8 @@ server/tests/_p*_profile_*/
 # server 根目录下的运行输出与日志
 /server/_*
 /server/boot_err*.log
+# desktop 下一次性调试产物（录音/截图/探针输出）
+desktop/_*
 # 各类一次性测试输出（保留真实断言脚本 *_assert*.js / test_*.py / *_seed.json，只排产物）
 server/tests/*_result.txt
 server/tests/*_result.json

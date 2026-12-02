@@ -10098,7 +10098,7 @@ window.handleRenameKeydown = function(event, input) {
                     <h4 class="text-lg font-semibold text-cl-text mb-2">AI正在评判答案</h4>
                     <p class="text-cl-text-2 mb-4">正在分析您的答案并生成详细评判报告...</p>
                     <div class="w-64 bg-cl-border rounded-full h-2">
-                        <div class="bg-cl-primary-soft0 h-2 rounded-full animate-pulse" style="width: 70%"></div>
+                        <div id="eval-progress-fill" class="bg-cl-primary h-2 rounded-full animate-pulse" style="width: 70%"></div>
                     </div>
                     <p class="text-xs text-cl-text-2 mt-2">预计需要15-45秒</p>
                 </div>
@@ -10209,7 +10209,7 @@ window.handleRenameKeydown = function(event, input) {
         const questionDisplay = document.getElementById('questionDisplay');
         if (!questionDisplay) return;
         
-        const progressBar = questionDisplay.querySelector('.bg-cl-primary-soft0');
+        const progressBar = questionDisplay.querySelector('#eval-progress-fill');
         if (progressBar) {
             progressBar.style.width = `${progress}%`;
         }
@@ -11282,10 +11282,10 @@ window.handleRenameKeydown = function(event, input) {
                 </div>
             </div>
             <div class="mt-6 flex justify-end space-x-4">
-                <button id="submitAnswerBtn" class="px-6 py-2 rounded-lg text-white bg-cl-primary hover:bg-cl-secondary transition shadow">
+                <button id="submitAnswerBtn" class="px-6 py-2 rounded-lg text-white bg-cl-primary hover:bg-cl-primary-hover transition shadow">
                     提交答案
                 </button>
-                <button id="evaluateBtn" class="px-6 py-2 rounded-lg text-white bg-cl-primary-soft0 hover:bg-cl-primary-hover transition shadow hidden">
+                <button id="evaluateBtn" class="px-6 py-2 rounded-lg text-white bg-cl-primary hover:bg-cl-primary-hover transition shadow hidden">
                     AI评判
                 </button>
             </div>
