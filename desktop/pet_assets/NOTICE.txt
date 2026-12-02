@@ -1,0 +1,26 @@
+宠物形象与渲染依赖说明（2026-11-28）
+
+内置形象 pet_default.vrm
+  来源：https://github.com/pixiv/three-vrm （dev 分支）
+  路径：packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm
+  许可：仓库整体 MIT License (c) pixiv Inc.；本示例模型随仓库以 MIT 提供。
+  说明：VRM 1.0 / GLB 容器。仅作开箱占位形象；正式卡通人物请用 VRoid Studio
+  自行捏制导出（.vrm/.glb）后通过宠物窗「导入」按钮替换。
+
+pet_vendor/ 渲染依赖（全部本地 vendor，不依赖 node_modules，无打包器）
+  three.module.js / three.core.js / jsm/loaders/GLTFLoader.js / jsm/utils/BufferGeometryUtils.js
+    来源：three r0.171.0，MIT License (c) 2010-2024 three.js authors
+  three-vrm.module.min.js
+    来源：@pixiv/three-vrm v3.6.0，MIT License (c) pixiv Inc.
+  fflate.module.js
+    来源：fflate 0.8.2，MIT License (c) 39 Internet Software & Design
+  各包完整许可证文本见其 npm 包内 LICENSE（获取于 _tmp_petvendor，版本如上）。
+
+vrma/ VRMA 动作补给（2026-11-29 用户裁定：接入 VRMA 片段层丰富动作）
+  来源：https://github.com/tk256ailab/vrm-viewer 仓库 VRMA/ 目录（MIT License (c) tk256ailab，已经 API 核验 LICENSE=MIT）
+  文件：Goodbye / Thinking / Clapping / Surprised / LookAround（GLB 容器的 .vrma，各 116KB）；test.vrma 为 pixiv/three-vrm 仓库自带 MIT 样例，仅作调试留存不进播放列表
+  十二轮扩池（2026-11-28 用户裁定「池子越大越好」）：同仓库同 MIT 授权新增 Angry / Blush / Jump / Relax / Sad / Sleepy（各 118448 字节，下载 HTTP 200 + API size 核对一致），共 11 段进待机自动表演与「炫耀」池
+  备注：若后续换用 BOOTH「VRMアニメーション7種セット」（booth.pm/ja/items/5512385，允许商用），需按条款标注 Character animation credits to pixiv Inc.'s VRoid Project
+
+pet_vendor/three-vrm-animation.module.min.js
+  来源：@pixiv/three-vrm-animation v3.6.0，MIT License (c) pixiv Inc.（与 three-vrm 3.6.0 同仓同版本线，LICENSE 已随拷为 LICENSE-three-vrm-animation.txt）

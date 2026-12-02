@@ -161,6 +161,10 @@ def _board(uid: str) -> dict:
              # lesson_key=本课键（换题即轮换，一张题=一份课件）；outbox=待出 PNG 的定稿页
              "speech": [], "speech_seq": 0, "claim_upto": 0,
              "lesson_key": None, "outbox": [], "outbox_seq": 0,
+             # session_key=本次上课的会话键（擦黑板结课轮 2026-12-01）：首条字幕即生成，
+             # 只被 hard_clear 清——结课总结按它归属本课对话（与课件键 lesson_key 解耦：
+             # 没画过图的课没有课件，但照样有对话要总结）
+             "session_key": None,
              # 网页「AI老师讲」指派：{kind, id, label, ts}，一次性消费（见上常量区）
              "assign": None,
              # 讲课连续性（2026-11-09「讲课不连续」事故）：
@@ -331,6 +335,41 @@ def clear_board(uid: str) -> dict:
         snap = _snapshot(b)
     log.log("xz_board", "clear", "success", {"uid": uid, "removed": n,
                                              "outbox": len(snap.get("outbox") or [])})  # 日志 I/O 锁外（评审 Minor-3）
+    return snap
+
+
+def hard_clear(uid: str) -> dict:
+    """用户点「擦黑板」结课专用彻底清场（区别于老师讲课中途的 board_clear 轻擦）。
+
+    用户裁定（2026-12-01）：点擦板一定是全新课程，从头开始，不接旧内容。故在 clear_board
+    （已归档全部图卡 + 清 items + 清各镜账）之上，额外清掉会「遗留上一堂课」的三样：
+      - 字幕流 speech（旧课的师生对话不再显示，也不再喂给下一段归档讲稿）；
+      - 原理图舞台 anim（融合轮 11-09「擦板不清舞台」只适用讲课中途换页，结课须收）；
+      - 本课课件键 lesson_key（置 None，下一堂课首张图自然另起新课件，不并入旧课）。
+    指派 assign 保留（换课意图，11-07 裁定口径）：先指派→擦旧板→请老师上课的常见流不受影响。
+    """
+    snap = clear_board(uid)          # 先走既有归档+清卡（图进 outbox，携各自 lesson_key 归档不受影响）
+    popped = ""
+    with _lock:
+        b = _board(uid)
+        # 会话键原子摘走（评审 Major-1）：同锁内取值+置空，并发双擦只有先摘到的人
+        # 拿得到本课对话归属，杜绝双份总结/双扣分/笔记重复入库
+        popped = b.get("session_key") or ""
+        b["speech"] = []
+        b["speech_seq"] = 0
+        b["claim_upto"] = 0
+        b["session_key"] = None   # 结课翻篇：下一堂课首条字幕另起新会话键
+        b["anim"] = None
+        b["lesson_key"] = None
+        b["lesson_txt"] = None
+        b["lesson_kp"] = None
+        b["outbox"] = snap.get("outbox") or b.get("outbox") or []  # 保留待出 PNG 的归档页
+        b["rev"] += 1
+        snap = _snapshot(b)
+    snap["session_key_popped"] = popped   # 结课总结链唯一取键入口（routes 侧据此起后台提炼）
+    log.log("xz_board", "hard_clear", "success",
+            {"uid": uid, "outbox": len(snap.get("outbox") or []),
+             "popped": bool(popped)})
     return snap
 
 
@@ -845,6 +884,9 @@ def _outbox_push_locked(b: dict, card: dict) -> None:
                 "title": card.get("text") or "",
                 "caption": card.get("caption") or "",
                 "data": copy.deepcopy(card.get("data")),
+                # 课文归属随页定格（评审 Major-3）：结课 hard_clear 会清 lesson_txt，
+                # 擦后才入库的这页靠此字段不回丢「上课历史课件」归属
+                "course_lesson_id": (b.get("lesson_txt") or {}).get("id"),
                 "source_error_id": b.get("source_error_id")})
     while len(out) > _OUTBOX_MAX:
         out.pop(0)
@@ -1006,8 +1048,13 @@ def append_speech(uid: str, role: str, text: str):
     lazy_snap = None     # G1a 懒开工预筛快照（锁内只筛条件，过闸与派发锁外）
     with _lock:
         b = _board(uid)
+        if not b.get("session_key"):   # 会话键惰性生成（见 _board 注释），hard_clear 才清
+            b["session_key"] = uuid.uuid4().hex[:16]
         b["speech_seq"] += 1
-        line = {"id": b["speech_seq"], "role": r, "text": t, "ts": _now_ms()}
+        line = {"id": b["speech_seq"], "role": r, "text": t, "ts": _now_ms(),
+                # sk=会话键同行返回（评审 Minor-4）：落库方锁外 pop 后即从存储行里
+                # 消失（同一引用），字幕快照不会把它透给前端，取键与发号同锁原子
+                "sk": b["session_key"]}
         b["speech"].append(line)
         while len(b["speech"]) > _SPEECH_MAX:
             b["speech"].pop(0)
@@ -1104,6 +1151,27 @@ def get_lesson_key(uid: str):
     with _lock:
         b = _boards.get(uid)
         return (b or {}).get("lesson_key")
+
+
+def get_session_key(uid: str):
+    """本次上课会话键（结课总结归属用；首条字幕前＝None）。"""
+    with _lock:
+        b = _boards.get(uid)
+        return (b or {}).get("session_key")
+
+
+def get_summary_context(uid: str) -> dict:
+    """结课总结归属上下文（擦板前读，hard_clear 后 lesson_txt/lesson_kp 已被清）：
+    会话键 + 本课在讲的课文/知识点/指派标题，供 routes 侧落库与后台提炼用。"""
+    with _lock:
+        b = _boards.get(uid) or {}
+        lt = b.get("lesson_txt") or {}
+        lkp = b.get("lesson_kp") or {}
+        a = b.get("assign") or {}
+        return {"session_key": b.get("session_key"),
+                "course_lesson_id": lt.get("id"),
+                "kp_id": lkp.get("id"),
+                "title": lt.get("label") or lkp.get("label") or a.get("label") or ""}
 
 
 def get_course_lesson_id(uid: str):

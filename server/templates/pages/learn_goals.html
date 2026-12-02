@@ -149,12 +149,27 @@
 <div id="cgLessonDrawer" class="fixed inset-0 z-40 hidden">
     <div id="cgDrawerMask" class="absolute inset-0 bg-black/30"></div>
     <div id="cgDrawerPanel" class="absolute inset-y-0 right-0 w-[860px] max-w-[95vw] bg-cl-surface border-l border-cl-border shadow-xl flex flex-col">
-        <div class="flex items-center justify-between px-4 py-3 border-b border-cl-border">
+        <div id="cgDrawerHead" class="flex items-center justify-between px-4 py-3 border-b border-cl-border">
             <h3 id="cgDrawerTitle" class="text-[15px] font-semibold text-cl-text truncate"></h3>
             <div class="flex items-center gap-1 shrink-0">
+                <button id="cgReadPrefBtn" class="px-2.5 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:bg-cl-surface-2" title="调整字号与背景色">Aa 阅读</button>
                 <button id="cgReadExit" class="hidden px-2.5 py-1 rounded-clbtn text-[12px] border border-cl-border text-cl-muted hover:bg-cl-surface-2" title="退出全屏阅读，返回课程（快捷键 Esc）">← 退出阅读</button>
                 <button id="cgDrawerClose" class="w-8 h-8 rounded-clbtn text-cl-muted hover:bg-cl-surface-2 text-[16px]" title="关闭">×</button>
             </div>
+        </div>
+        <!-- 阅读设置弹层（文字大小 + 背景色，localStorage 记忆，作用整个阅读页） -->
+        <div id="cgReadPrefPop" class="hidden absolute right-4 top-14 z-30 w-[248px] rounded-cl border border-cl-border bg-cl-surface shadow-lg p-3 text-[12px] text-cl-text">
+            <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] text-cl-muted">文字大小</span>
+                <span id="cgFsVal" class="text-[11px] text-cl-primary"></span>
+            </div>
+            <input id="cgFsSlider" type="range" min="80" max="160" step="2" class="w-full accent-cl-primary mb-3"/>
+            <div class="text-[11px] text-cl-muted mb-1">背景颜色</div>
+            <div id="cgBgSwatches" class="flex flex-wrap items-center gap-2 mb-2"></div>
+            <label class="flex items-center gap-2 text-[11px] text-cl-muted cursor-pointer">
+                自定义 <input id="cgBgCustom" type="color" class="w-7 h-6 rounded border border-cl-border cursor-pointer bg-transparent"/>
+            </label>
+            <button id="cgPrefReset" class="mt-2 text-[11px] text-cl-primary hover:underline">恢复默认</button>
         </div>
         <div id="cgSteps" class="flex items-center gap-1 px-4 py-2 border-b border-cl-border text-[12px] bg-cl-surface"></div>
         <div id="cgDrawerBody" class="flex-1 overflow-y-auto px-4 py-3"></div>
@@ -2102,6 +2117,74 @@
     });
     $('cgDrawerClose').addEventListener('click', closeDrawer);
     $('cgReadExit').addEventListener('click', closeDrawer);
+    // ---------------- 阅读设置（用户诉求：字号 + 背景色，localStorage 记忆） ----------------
+    // 字号只缩放文字（--cg-fs，间距不变），背景 --cg-bg 铺满整个阅读页；
+    // 深色背景按亮度自动加 .cg-on-dark 反白正文，避免白字白底不可读。
+    var CG_PREF_KEY = 'cg_read_prefs';
+    var CG_BGS = [
+        { name: '白色', c: '#ffffff' }, { name: '米黄', c: '#FBF4E0' },
+        { name: '淡绿', c: '#EAF6EC' }, { name: '淡蓝', c: '#EAF1FB' },
+        { name: '浅灰', c: '#F1F1F2' }, { name: '夜间', c: '#2B2B2B' }
+    ];
+    function cgPrefRead() {
+        try { var p = JSON.parse(localStorage.getItem(CG_PREF_KEY) || '{}'); 
+              return { fs: Math.min(160, Math.max(80, Number(p.fs) || 100)), bg: (/^#[0-9a-fA-F]{6}$/.test(p.bg) ? p.bg : '#ffffff') };
+        } catch (e) { return { fs: 100, bg: '#ffffff' }; }
+    }
+    function cgPrefSave(p) { try { localStorage.setItem(CG_PREF_KEY, JSON.stringify(p)); } catch (e) { /* private mode */ } }
+    function cgLum(hex) {
+        var n = String(hex).replace('#', ''); if (n.length !== 6) return 1;
+        var r = parseInt(n.slice(0, 2), 16), g = parseInt(n.slice(2, 4), 16), b = parseInt(n.slice(4, 6), 16);
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+    function cgApplyPref() {
+        var p = cgPrefRead(), dr = $('cgLessonDrawer'); if (!dr) return;
+        dr.style.setProperty('--cg-fs', (p.fs / 100).toFixed(3));
+        dr.style.setProperty('--cg-bg', p.bg);
+        dr.classList.toggle('cg-on-dark', cgLum(p.bg) < 0.5);
+        var sl = $('cgFsSlider'); if (sl) sl.value = p.fs;
+        var vv = $('cgFsVal'); if (vv) vv.textContent = p.fs + '%';
+        var ci = $('cgBgCustom'); if (ci) ci.value = p.bg;
+        var sw = $('cgBgSwatches');
+        if (sw) Array.prototype.forEach.call(sw.children, function (d) {
+            d.classList.toggle('ring-2', (d.getAttribute('data-c') || '').toLowerCase() === p.bg.toLowerCase());
+        });
+    }
+    function cgBuildSwatches() {
+        var sw = $('cgBgSwatches'); if (!sw || sw.childElementCount) return;
+        CG_BGS.forEach(function (b) {
+            var d = document.createElement('button');
+            d.type = 'button'; d.setAttribute('data-c', b.c); d.title = b.name;
+            d.className = 'w-6 h-6 rounded-full border border-cl-border hover:scale-110 transition-transform';
+            d.style.background = b.c;
+            d.addEventListener('click', function () { var p = cgPrefRead(); p.bg = b.c; cgPrefSave(p); cgApplyPref(); });
+            sw.appendChild(d);
+        });
+    }
+    cgBuildSwatches();
+    var _cgPop = $('cgReadPrefPop');
+    $('cgReadPrefBtn').addEventListener('click', function (ev) {
+        ev.stopPropagation(); if (!_cgPop) return;
+        _cgPop.classList.toggle('hidden'); if (!_cgPop.classList.contains('hidden')) cgApplyPref();
+    });
+    document.addEventListener('click', function (ev) {
+        if (!_cgPop || _cgPop.classList.contains('hidden')) return;
+        if (_cgPop.contains(ev.target) || (ev.target && ev.target.id === 'cgReadPrefBtn')) return;
+        _cgPop.classList.add('hidden');
+    });
+    (function () {
+        var sl = $('cgFsSlider'); if (!sl) return;
+        sl.addEventListener('input', function () {   // 拖动实时预览，不落库
+            var dr = $('cgLessonDrawer'); if (dr) dr.style.setProperty('--cg-fs', (Number(sl.value) / 100).toFixed(3));
+            var vv = $('cgFsVal'); if (vv) vv.textContent = sl.value + '%';
+        });
+        sl.addEventListener('change', function () { var p = cgPrefRead(); p.fs = Number(sl.value) || 100; cgPrefSave(p); });
+    })();
+    var _ci = $('cgBgCustom');
+    if (_ci) _ci.addEventListener('change', function () { var p = cgPrefRead(); p.bg = _ci.value; cgPrefSave(p); cgApplyPref(); });
+    var _rs = $('cgPrefReset');
+    if (_rs) _rs.addEventListener('click', function () { cgPrefSave({ fs: 100, bg: '#ffffff' }); cgApplyPref(); });
+    cgApplyPref();   // 首屏即套用上次会话的记忆设置
     // Esc 退出阅读/抽屉（2026-11-12 用户反馈全屏阅读没有出口）；弹层开着时不抢事件
     document.addEventListener('keydown', function (ev) {
         if (ev.key !== 'Escape') return;
@@ -2157,6 +2240,9 @@
 /* 追问笔记树轮 2026-11-12：阅读步全屏沉浸（仅 .cg-read-mode 时抽屉面板铺满视口，
    前测/后练/模块考仍用原 860px 抽屉）；笔记子章节虚线淡黄框；锚文本下划线可点 */
 #cgLessonDrawer .cg-read-note { border: 1px dashed #d6b656; background: rgba(254,243,199,.45); }
+/* 阅读设置轮 2026-12-01：深色背景（夜间）下笔记卡/引用条淡黄底降透明度，防撞色 */
+#cgLessonDrawer.cg-on-dark .cg-read-note { background: rgba(254,243,199,.12); }
+#cgLessonDrawer.cg-on-dark .cg-note-quote { background: rgba(253,224,71,.08); }
 #cgLessonDrawer .cg-note-quote { border-left: 3px solid #eab308; background: rgba(253,224,71,.10); }
 #cgLessonDrawer .cg-anchor { text-decoration: underline; cursor: pointer; text-underline-offset: 3px; }
 #cgLessonDrawer .cg-anchor:hover { background: rgba(253,224,71,.35); }
@@ -2164,4 +2250,30 @@
 #cgLessonDrawer.cg-read-mode #cgDrawerMask { display: none; }
 #cgSelMenu { position: absolute; z-index: 10; }
 #cgAskPop, #cgNoteEditor { position: absolute; z-index: 20; }
+/* 阅读设置轮（用户诉求：可调字号/背景色）：--cg-fs 只缩放文字（间距不变），
+   作用于整个抽屉；--cg-bg 铺背景色，深色时 .cg-on-dark 反白主/次文字保可读。
+   默认 --cg-fs:1 / 白底，未改动时与旧观感完全一致。 */
+#cgLessonDrawer { --cg-fs: 1; }
+#cgLessonDrawer { --cg-bg: #ffffff; }
+#cgLessonDrawer #cgDrawerPanel,
+#cgLessonDrawer #cgDrawerHead,
+#cgLessonDrawer #cgSteps { background: var(--cg-bg); }
+#cgLessonDrawer .text-\[11px\] { font-size: calc(11px * var(--cg-fs)); }
+#cgLessonDrawer .text-\[12px\] { font-size: calc(12px * var(--cg-fs)); }
+#cgLessonDrawer .text-\[13px\] { font-size: calc(13px * var(--cg-fs)); }
+#cgLessonDrawer .text-\[14px\] { font-size: calc(14px * var(--cg-fs)); }
+#cgLessonDrawer .text-\[15px\] { font-size: calc(15px * var(--cg-fs)); }
+#cgLessonDrawer .text-\[16px\] { font-size: calc(16px * var(--cg-fs)); }
+#cgLessonDrawer #cgMdBody h1 { font-size: calc(20px * var(--cg-fs)); }
+#cgLessonDrawer #cgMdBody h2 { font-size: calc(17px * var(--cg-fs)); }
+#cgLessonDrawer #cgMdBody h3 { font-size: calc(15px * var(--cg-fs)); }
+#cgLessonDrawer #cgMdBody p, #cgLessonDrawer #cgMdBody li { line-height: 1.8; }
+/* 深色背景：主文字转浅，避免白字白底看不见（由 JS 按亮度加 .cg-on-dark） */
+#cgLessonDrawer.cg-on-dark #cgDrawerBody .text-cl-text,
+#cgLessonDrawer.cg-on-dark #cgDrawerTitle { color: #f5f5f4; }
+#cgLessonDrawer.cg-on-dark #cgDrawerBody .text-cl-muted,
+#cgLessonDrawer.cg-on-dark #cgDrawerBody .text-cl-text-2 { color: #a8a29e; }
+#cgLessonDrawer.cg-on-dark #cgDrawerPanel { border-left-color: #44403c; }
+#cgLessonDrawer.cg-on-dark .border-cl-border { border-color: #44403c; }
+#cgLessonDrawer.cg-on-dark #cgSteps, #cgLessonDrawer.cg-on-dark #cgDrawerPanel { color: #e7e5e4; }
 </style>

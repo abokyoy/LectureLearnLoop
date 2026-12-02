@@ -400,7 +400,8 @@
     var boot = { alive: true, timer: null,
                  retire: function () { this.alive = false;
                      if (this.timer) { clearInterval(this.timer); this.timer = null; }
-                     exStop(); if (assetTimer) { clearInterval(assetTimer); assetTimer = null; } } };
+                     exStop(); sumStop();
+                     if (assetTimer) { clearInterval(assetTimer); assetTimer = null; } } };
     window.__tbBoot = boot;
     function alive() { return boot.alive; }
     var POLL_MS = 1200;
@@ -473,7 +474,7 @@
         archiveErr: '\u5f52\u6863\u5931\u8d25\uff1a',
         archiveSkip: '\u8bfe\u4ef6\u9875\u5f52\u6863\u8df3\u8fc7\uff1a',
         archiveBig: '\u5355\u9875\u56fe\u7247\u8d85\u8fc7 2MB\uff0c\u5df2\u4e22\u5f03\u8be5\u9875',
-        clearAsk: '\u64e6\u9ed1\u677f\u4f1a\u628a\u5f53\u524d\u677f\u4e66\u6e05\u96f6\uff0c\u5e76\u628a\u624b\u4e0a\u7684\u56fe\u5f52\u6863\u6210\u8bfe\u4ef6\u3002\u786e\u5b9a\uff1f',
+        clearAsk: '擦黑板＝结课：当前板书、字幕、舞台会全部清空，手上的图归档成课件，并自动生成这堂课的总结（提纲+课堂问答）。确定？',
         voiceStart: '\u5f00\u59cb\u4e0a\u8bfe',
         voiceRecall: '\u53ec\u56de\u5c0f\u667a',
         voiceStopHw: '\u7ed3\u675f\u771f\u673a\u4e0a\u8bfe',
@@ -487,7 +488,12 @@
         drawerSeqTail: ' \u9875',
         drawerNoImg: '\u8fd9\u9875\u6ca1\u5b58\u5230\u56fe\uff08\u5f52\u6863\u65f6\u6d4f\u89c8\u5668\u6ca1\u753b\u51fa\u6765\uff09',
         drawerOpen: '\u6253\u5f00\u5927\u56fe',
-        clearDone: '\u5df2\u64e6\u9ed1\u677f\uff0c\u624b\u4e0a\u7684\u56fe\u6b63\u5728\u5f52\u6863\u6210\u8bfe\u4ef6\u2026',
+        clearDone: '已结课擦板：图正在归档成课件，课堂总结生成中…',
+        sumHead: '课堂总结',
+        sumWait: '正在分析这堂课的完整对话，生成提纲与问题笔记…',
+        sumQa: '课堂问答',
+        sumReady: '课堂总结已生成，可在「本课课件」抽屉查看',
+        sumFail: '课堂总结生成失败：',
         prepPick: '\u5df2\u9009\uff1a',
         prepNone: '\u8fd9\u4e2a\u5b66\u79d1\u91cc\u8fd8\u6ca1\u6709\u53ef\u5907\u7684\u5185\u5bb9',
         prepLoadErr: '\u8bfb\u53d6\u5b66\u79d1\u5185\u5bb9\u5931\u8d25\uff1a',
@@ -2102,7 +2108,9 @@
             return api('POST', '/api/board/slide_image', {
                 lesson_key: e.lesson_key || lessonKey, image_b64: b64,
                 caption: e.caption || '', title: e.title || '',
-                plot_json: e.data || null, source_error_id: e.source_error_id || null
+                plot_json: e.data || null, source_error_id: e.source_error_id || null,
+                // 课文归属随页透传（结课擦板后板内 lesson_txt 已清，靠定格字段不丢）
+                course_lesson_id: e.course_lesson_id || null
             }).then(function (d) {
                 pagesDone = (d && d.pages) || pagesDone;
                 return dropOutbox(e, '');
@@ -2205,6 +2213,99 @@
     }
     // ---------------------------------------------------------------- courseware drawer + export
     var drawerKey = null;
+    // ---- 课堂总结块（擦黑板结课轮 2026-12-01）：擦板后后台线程提炼提纲+问题笔记，
+    // 前端拿 summary_key 轮询 /api/board/summary，在「本课课件」抽屉置顶展示三态 ----
+    var sumKey = null, sumState = null, sumTimer = null, sumTries = 0, sumBannered = false;
+    function sumCardEl() {
+        var c = document.createElement('div');
+        c.className = 'rounded-cl border border-cl-border bg-cl-bg p-3 mb-2';
+        var h = document.createElement('p');
+        h.className = 'text-[12px] font-semibold text-cl-text mb-1';
+        c.appendChild(h);
+        var st = (sumState && sumState.status) || 'pending';
+        if (st === 'pending') {
+            h.textContent = ZH.sumHead;
+            var w = document.createElement('p');
+            w.className = 'text-[11px] text-cl-text-3 leading-relaxed';
+            w.textContent = ZH.sumWait;
+            c.appendChild(w);
+            return c;
+        }
+        if (st === 'error') {
+            h.textContent = ZH.sumHead;
+            var e1 = document.createElement('p');
+            e1.className = 'text-[11px] text-cl-text-3 leading-relaxed';
+            e1.textContent = ZH.sumFail + String((sumState && sumState.error_note) || '');
+            c.appendChild(e1);
+            return c;
+        }
+        var t = String(sumState.title || '');
+        if (sumState.subject) t += ' · ' + sumState.subject;
+        h.textContent = ZH.sumHead + (t ? ' · ' + t : '');
+        String(sumState.outline_md || '').split('\n')
+            .map(function (x) { return x.replace(/^[-\u2022\s]+/, '').trim(); })
+            .filter(Boolean)
+            .forEach(function (line) {
+                var p = document.createElement('p');
+                p.className = 'text-[12px] text-cl-text leading-relaxed';
+                p.textContent = '\u2022 ' + line;
+                c.appendChild(p);
+            });
+        var qs = (sumState.questions || []).filter(function (q) { return q && q.q; });
+        if (qs.length) {
+            var qh = document.createElement('p');
+            qh.className = 'text-[12px] font-semibold text-cl-text mt-2 mb-1';
+            qh.textContent = ZH.sumQa;
+            c.appendChild(qh);
+            qs.forEach(function (q) {
+                var pq = document.createElement('p');
+                pq.className = 'text-[12px] text-cl-text leading-relaxed';
+                pq.textContent = '问：' + q.q;
+                c.appendChild(pq);
+                if (q.a) {
+                    var pa = document.createElement('p');
+                    pa.className = 'text-[11px] text-cl-text-2 leading-relaxed mb-1.5';
+                    pa.textContent = '答：' + q.a;
+                    c.appendChild(pa);
+                }
+            });
+        }
+        return c;
+    }
+    function sumPaint() {
+        var slot = el('tb-sum-slot');
+        if (slot && sumState) { slot.innerHTML = ''; slot.appendChild(sumCardEl()); }
+    }
+    function sumMount(box) {
+        if (!box || !sumKey) return;
+        var slot = document.createElement('div');
+        slot.id = 'tb-sum-slot';
+        box.appendChild(slot);
+        sumPaint();
+    }
+    function sumFetch() {
+        if (!alive() || !sumKey) return;   // SPA 换页/新实例接管后绝不再打（同下课链纪律）
+        api('GET', '/api/board/summary?lesson_key=' + encodeURIComponent(sumKey)).then(function (d) {
+            if (!alive()) return;
+            sumState = d || { status: 'pending' };
+            sumPaint();
+            if (sumState.status === 'pending' && sumTries++ < 90) { sumTimer = setTimeout(sumFetch, 4000); return; }
+            if (sumState.status === 'ready' && !sumBannered) { sumBannered = true; setBanner('arch', ZH.sumReady, 8000); }
+        }).catch(function () {
+            // 瞬时网络/登记竞态失败按同节奏重试，封顶后停（总结失败自有 error 态兜底）
+            if (alive() && sumTries++ < 90) sumTimer = setTimeout(sumFetch, 5000);
+        });
+    }
+    function sumStop() {
+        if (sumTimer) { clearTimeout(sumTimer); sumTimer = null; }
+    }
+    function sumStart() {
+        sumStop();
+        sumTries = 0; sumBannered = false;
+        sumState = { status: 'pending' };
+        sumPaint();
+        sumFetch();
+    }
     function assetHref(sig, dl) {
         return '/api/board/asset?u=' + encodeURIComponent(sig.u) + '&rel=' + encodeURIComponent(sig.rel) +
             '&exp=' + sig.exp + '&t=' + encodeURIComponent(sig.t) + (dl ? '&dl=1' : '');
@@ -2254,7 +2355,7 @@
         if (!mask) return;
         mask.classList.remove('hidden');
         var body = el('tb-drawer-body');
-        if (body) body.innerHTML = '';
+        if (body) { body.innerHTML = ''; sumMount(body); }
         txt(el('tb-drawer-status'), '');
         txt(el('tb-drawer-title'), ZH.drawerTitle);
         if (!drawerKey) { txt(el('tb-drawer-sub'), ZH.drawerEmpty); return; }
@@ -2266,14 +2367,17 @@
             var box = el('tb-drawer-body');
             if (!box) return;
             box.innerHTML = '';
+            sumMount(box);          // 总结块永远置顶，课件页排在其后
+            var list = document.createElement('div');
+            box.appendChild(list);
             if (!slides.length) {
                 var p = document.createElement('p');
                 p.className = 'text-xs text-cl-text-3 leading-relaxed';
                 p.textContent = ZH.drawerEmpty;
-                box.appendChild(p);
+                list.appendChild(p);
                 return;
             }
-            slides.forEach(function (s) { box.appendChild(slideCard(s)); });
+            slides.forEach(function (s) { list.appendChild(slideCard(s)); });
         }).catch(function (e) {
             txt(el('tb-drawer-sub'), ZH.drawerErr + String((e && e.message) || e));
         });
@@ -2507,6 +2611,11 @@
             setBanner('arch', ZH.clearDone, 6000);
             stageMode = { mode: 'branch', topicId: null, plotId: null };
             paint(s);
+            // 结课总结（2026-12-01）：总结键无条件复位（评审 Minor-9）——本次没带键
+            // 就清掉旧展示，抽屉不会把上一堂课的总结误当新课的
+            sumKey = (s && s.summary_key) || null;
+            sumState = null;
+            if (sumKey) { openDrawer(); sumStart(); }
         }).catch(function (e) { setBanner('arch', ZH.archiveErr + String((e && e.message) || e), 6000); });
     }
     // ---- principle diagram (demo round 2026-11-09, html-explainer "model writes the canvas"

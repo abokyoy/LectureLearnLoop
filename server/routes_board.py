@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from services import board_export as BX
 from services import board_explainer as BE
 from services import board_glyphs as BG
 from services import board_lesson as BL
+from services import board_summary as BS
 from services import lecture_board as LB
 from services import lesson_assets as LA
 from services import mcp_bridge as MB
@@ -47,7 +49,63 @@ def board_state():
 @board_bp.route("/api/board/clear", methods=["POST"])
 @require_auth
 def board_clear():
-    return jsonify({"success": True, "data": LB.clear_board(g.user_id)})
+    """用户点「擦黑板」＝结课彻底清场 + 后台生成课堂总结（2026-12-01 用户裁定）。
+
+    区别于老师讲课中途的 board_clear 工具（轻擦，保留字幕/舞台/课件键）：
+    这里走 hard_clear——字幕流、原理图舞台、课件键、会话键全部翻篇，下一堂课
+    从头开始；同时把本课已落库的完整对话交给后台线程提炼提纲+问题笔记。
+    擦板即时生效绝不等总结；登记/提炼失败只留痕，不阻断清场。"""
+    uid = str(g.user_id)
+    # 标题/学科归属要在清场前读板内上下文（hard_clear 会清 lesson_txt/lesson_kp）
+    try:
+        ctx = LB.get_summary_context(uid)
+    except Exception as e:  # noqa: BLE001 取上下文失败不能把擦板带坑
+        log.log("board_summary", "clear_prep", "warning",
+                {"uid": uid, "err": str(e)[:120]})
+        ctx = {}
+    snap = LB.hard_clear(uid)
+    # 会话键以 hard_clear 原子摘走的为准（评审 Major-2）：并发双擦只有先摘到的人
+    # 拿得到键，第二次擦键已空不会重复起总结/重复入库；对话库存在擦板后读更简
+    lk = str(snap.pop("session_key_popped", "") or "")
+    conversation: list = []
+    if lk:
+        try:
+            conversation = BS.load_conversation(uid, lk)
+        except Exception as e:  # noqa: BLE001
+            log.log("board_summary", "load", "fail",
+                    {"uid": uid, "lk": lk, "err": str(e)[:120]})
+    if conversation:
+        lesson_id = ctx.get("course_lesson_id")
+        subject = BS.resolve_subject(uid, lesson_id, ctx.get("kp_id"))
+        title = str(ctx.get("title") or "")
+        try:
+            BS.save_pending(uid, lk, lesson_id, subject, title)
+            threading.Thread(target=BS.build_and_store,
+                             args=(uid, lk, conversation, lesson_id, subject, title),
+                             daemon=True, name="board-summary").start()
+            snap["summary_key"] = lk   # 前端拿它轮询 /api/board/summary
+        except Exception as e:  # noqa: BLE001 总结登记失败＝没总结，板照擦
+            log.log("board_summary", "pending", "fail",
+                    {"uid": uid, "lk": lk, "err": str(e)[:120]})
+    return jsonify({"success": True, "data": snap})
+
+
+@board_bp.route("/api/board/summary", methods=["GET"])
+@require_auth
+def board_summary_get():
+    """查结课总结（擦板响应带 summary_key 时前端轮询，直到 status ≠ pending）。
+    返回 {title, subject, outline_md, questions[], status, error_note}。"""
+    lk = (request.args.get("lesson_key") or "").strip()
+    if not lk:
+        return jsonify({"success": False, "error": "缺少课键"})
+    try:
+        s = BS.get_summary(str(g.user_id), lk)
+    except Exception as e:  # noqa: BLE001
+        log.log("board_summary", "query", "fail", {"err": str(e)[:120]})
+        return jsonify({"success": False, "error": "总结查询暂时不可用"})
+    if s is None:
+        return jsonify({"success": False, "error": "这堂课没有总结记录"})
+    return jsonify({"success": True, "data": s})
 
 
 # ---------------------------------------------------------------- 汉字笔画数据（Sitor 借鉴轮 Phase 0）
@@ -430,6 +488,11 @@ def board_speech():
     line = LB.append_speech(g.user_id, body.get("role"), body.get("text"))
     if line is None:
         return jsonify({"success": False, "error": "字幕无效：role 要 teacher/student，text 不能为空"})
+    # 逐句落库（结课总结轮 2026-12-01）：内存字幕只活 400 条滚动，完整对话靠这里
+    # 持久化；会话键取字幕行同行携带的 sk（与发号同锁原子，评审 Minor-4），pop 后
+    # 存储行与回包都不留痕；best-effort，失败不打断上报（persist_line 内部已留痕）
+    sk = line.pop("sk", "") or ""
+    BS.persist_line(str(g.user_id), sk, line["id"], line["role"], line["text"])
     return jsonify({"success": True, "data": line})
 
 
@@ -454,7 +517,10 @@ def board_slide_image():
         return jsonify({"success": False, "error": "图片不是合法 base64"})
     r = BL.append_slide(g.user_id, lk, body.get("plot_json"), body.get("caption") or "",
                         raw, body.get("title") or "", body.get("source_error_id"),
-                        course_lesson_id=LB.get_course_lesson_id(str(g.user_id)))
+                        # 课文归属优先用上传页自带（outbox 条目在擦板前定格，评审
+                        # Major-3：结课擦板清了 lesson_txt，擦后才入库的页不回丢）
+                        course_lesson_id=(body.get("course_lesson_id")
+                                          or LB.get_course_lesson_id(str(g.user_id))))
     if not r.get("success"):
         return jsonify({"success": False, "error": r.get("error") or "课件页入库失败"})
     return jsonify({"success": True, "data": {"lesson_key": lk, "seq": r["seq"],

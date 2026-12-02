@@ -22,7 +22,7 @@
         style.textContent = '.ll-alert-mask{position:fixed;inset:0;background:rgba(30,41,99,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;font-family:"Segoe UI","Microsoft YaHei",sans-serif}'
             + '.ll-alert-box{min-width:280px;max-width:420px;background:#fff;border-radius:16px;padding:24px 22px 18px;box-shadow:0 20px 60px rgba(30,41,99,.35)}'
             + '.ll-alert-msg{font-size:14px;color:#1e2a5a;line-height:1.6;white-space:pre-wrap;text-align:center}'
-            + '.ll-alert-btn{margin:18px auto 0;display:block;padding:8px 28px;border:0;border-radius:10px;background:linear-gradient(90deg,#4c6ef5,#7c3aed);color:#fff;font-size:14px;font-weight:600;cursor:pointer}';
+            + '.ll-alert-btn{margin:18px auto 0;display:block;padding:8px 28px;border:0;border-radius:10px;background:#F97316;color:#fff;font-size:14px;font-weight:600;cursor:pointer}';
         document.head.appendChild(style);
         window.alert = function (message) {
             var mask = document.createElement('div'); mask.className = 'll-alert-mask';
@@ -47,26 +47,27 @@
             var b = document.createElement('button');
             b.id = 'll-back-btn';
             b.textContent = '⌂ 返回工作台';
-            b.style.cssText = 'position:fixed;bottom:16px;left:12px;z-index:9999;padding:8px 16px;border:0;border-radius:10px;background:#4c6ef5;color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(30,41,99,.3);font-family:"Segoe UI","Microsoft YaHei",sans-serif;';
+            b.style.cssText = 'position:fixed;bottom:16px;left:12px;z-index:9999;padding:8px 16px;border:0;border-radius:10px;background:#F97316;color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(30,41,99,.3);font-family:"Segoe UI","Microsoft YaHei",sans-serif;';
             b.onclick = function () { try { parent.location.href = '/'; } catch (e) { location.href = '/'; } };
             document.body.appendChild(b);
         }
         if (document.body) mountBackBtn(); else document.addEventListener('DOMContentLoaded', mountBackBtn);
     })();
     </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/cl.css">
+    
     <!-- D3.js for mindmap visualization -->
-    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="/static/vendor/d3.v7.min.js"></script>
     <!-- DAG 分层布局引擎（技能树视图用）：本地 vendor 副本，不依赖外网 CDN -->
     <script src="/static/vendor/dagre.min.js"></script>
     <!-- Markdown parser for note content -->
-    <script src="https://cdn.jsdelivr.net/npm/marked@9.1.2/marked.min.js"></script>
+    <script src="/static/vendor/marked.min.js"></script>
     <!-- Flask/Electron 版：独立完整文档需自带桥兼容层（挂载 window.bridge / window.pybridge） -->
     <script src="/static/js/unified_logger.js"></script>
     <script src="/static/js/api.js"></script>
 </head>
-<body class="bg-gray-100">
+<body class="bg-cl-bg">
+
 
 <!-- 学科选择页面（u11 自适应：放宽限宽，卡片随窗口铺开） -->
 <div id="subjectSelectionPage" class="min-h-screen p-8">
@@ -74,18 +75,18 @@
         <!-- 标题和管理按钮 -->
         <div class="flex items-center justify-between mb-8">
             <div class="text-center flex-1">
-                <h1 class="text-3xl font-bold text-gray-800 mb-2">知识脑图练习</h1>
-                <p class="text-gray-600">选择学科，开始可视化学习</p>
+                <h1 class="text-3xl font-bold text-cl-text mb-2">知识脑图练习</h1>
+                <p class="text-cl-text">选择学科，开始可视化学习</p>
             </div>
             <div class="flex items-center space-x-2">
                 <button onclick="openSubjectManager()" 
-                        class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition-colors flex items-center space-x-2">
-                    <span class="material-icons-outlined text-sm">settings</span>
+                        class="bg-cl-primary text-white px-4 py-2 rounded-lg hover:bg-cl-primary-hover transition-colors flex items-center space-x-2">
+                    <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-settings"/></svg>
                     <span>科目管理</span>
                 </button>
                 <button onclick="refreshSubjects()" 
-                        class="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors flex items-center space-x-2">
-                    <span class="material-icons-outlined text-sm">refresh</span>
+                        class="bg-cl-secondary text-white px-4 py-2 rounded-lg hover:bg-cl-secondary transition-colors flex items-center space-x-2">
+                    <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-refresh-cw"/></svg>
                     <span>刷新</span>
                 </button>
             </div>
@@ -95,8 +96,8 @@
         <div id="subjectsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
             <!-- 动态加载的学科卡片将在这里显示 -->
             <div class="col-span-full text-center py-8">
-                <div class="animate-spin w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full mx-auto mb-4"></div>
-                <p class="text-gray-600">正在加载学科列表...</p>
+                <div class="animate-spin w-8 h-8 border-4 border-cl-primary border-t-transparent rounded-full mx-auto mb-4"></div>
+                <p class="text-cl-text-2">正在加载学科列表...</p>
             </div>
         </div>
 
@@ -106,9 +107,9 @@
                 <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
                     <!-- 模态框头部 -->
                     <div class="flex items-center justify-between p-6 border-b">
-                        <h2 class="text-xl font-bold text-gray-800">科目管理</h2>
-                        <button onclick="closeSubjectManager()" class="text-gray-400 hover:text-gray-600">
-                            <span class="material-icons-outlined">close</span>
+                        <h2 class="text-xl font-bold text-cl-text">科目管理</h2>
+                        <button onclick="closeSubjectManager()" class="text-cl-text-3 hover:text-cl-text-2">
+                            <svg class="lucide w-5 h-5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-x"/></svg>
                         </button>
                     </div>
                     
@@ -116,12 +117,12 @@
                     <div class="p-6 overflow-y-auto max-h-[60vh]">
                         <!-- 添加新科目 -->
                         <div class="mb-6">
-                            <h3 class="text-lg font-semibold text-gray-800 mb-3">添加新科目</h3>
+                            <h3 class="text-lg font-semibold text-cl-text mb-3">添加新科目</h3>
                             <div class="flex items-center space-x-3">
                                 <input type="text" id="newSubjectName" placeholder="输入科目名称" 
-                                       class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                       class="flex-1 px-3 py-2 border border-cl-border rounded-lg focus:outline-none focus:ring-2 focus:ring-cl-primary">
                                 <button onclick="createSubject()" 
-                                        class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition-colors">
+                                        class="bg-cl-primary text-white px-4 py-2 rounded-lg hover:bg-cl-primary-hover transition-colors">
                                     添加
                                 </button>
                             </div>
@@ -129,12 +130,12 @@
                         
                         <!-- 现有科目列表 -->
                         <div>
-                            <h3 class="text-lg font-semibold text-gray-800 mb-3">现有科目</h3>
+                            <h3 class="text-lg font-semibold text-cl-text mb-3">现有科目</h3>
                             <div id="subjectsList" class="space-y-3">
                                 <!-- 动态加载的科目列表 -->
                                 <div class="text-center py-4">
-                                    <div class="animate-spin w-6 h-6 border-4 border-blue-500 border-t-transparent rounded-full mx-auto mb-2"></div>
-                                    <p class="text-gray-600">正在加载科目列表...</p>
+                                    <div class="animate-spin w-6 h-6 border-4 border-cl-primary border-t-transparent rounded-full mx-auto mb-2"></div>
+                                    <p class="text-cl-text-2">正在加载科目列表...</p>
                                 </div>
                             </div>
                         </div>
@@ -143,11 +144,11 @@
                     <!-- 模态框底部 -->
                     <div class="flex items-center justify-end p-6 border-t space-x-3">
                         <button onclick="closeSubjectManager()" 
-                                class="px-4 py-2 text-gray-600 hover:text-gray-800 transition-colors">
+                                class="px-4 py-2 text-cl-text-2 hover:text-cl-text transition-colors">
                             取消
                         </button>
                         <button onclick="refreshSubjectsList()" 
-                                class="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors">
+                                class="bg-cl-secondary text-white px-4 py-2 rounded-lg hover:bg-cl-secondary transition-colors">
                             刷新列表
                         </button>
                     </div>
@@ -165,29 +166,29 @@
         <!-- 头部 -->
         <div class="flex items-center justify-between mb-6">
             <div class="flex items-center space-x-4">
-                <button onclick="backToSubjects()" class="bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 transition-colors">
+                <button onclick="backToSubjects()" class="bg-cl-text-2 text-white px-4 py-2 rounded-lg hover:bg-cl-text transition-colors">
                     ← 返回
                 </button>
-                <h1 id="mindmapTitle" class="text-2xl font-bold text-gray-800">知识脑图</h1>
-                <div id="cacheStatus" class="text-sm text-gray-600"></div>
+                <h1 id="mindmapTitle" class="text-2xl font-bold text-cl-text">知识脑图</h1>
+                <div id="cacheStatus" class="text-sm text-cl-text-2"></div>
             </div>
             <div class="flex items-center space-x-2">
                 <!-- 刷新缓存按钮 -->
                 <button id="refreshCacheBtn" onclick="refreshMindmapCache()" 
-                        class="bg-orange-500 text-white px-3 py-2 rounded-lg hover:bg-orange-600 transition-colors flex items-center space-x-1">
-                    <span class="material-icons-outlined text-sm">refresh</span>
+                        class="bg-cl-primary text-white px-3 py-2 rounded-lg hover:bg-cl-primary-hover transition-colors flex items-center space-x-1">
+                    <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-refresh-cw"/></svg>
                     <span>刷新</span>
                 </button>
                 <!-- u12 梳理知识点 = 重新生成脑图+线性路径+技能树三视图 -->
                 <button id="generateLearningPathBtn" onclick="regenerateAllViews()" 
-                        class="bg-green-500 text-white px-3 py-2 rounded-lg hover:bg-green-600 transition-colors flex items-center space-x-1">
-                    <span class="material-icons-outlined text-sm">account_tree</span>
+                        class="bg-cl-secondary text-white px-3 py-2 rounded-lg hover:bg-cl-secondary transition-colors flex items-center space-x-1">
+                    <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-list-tree"/></svg>
                     <span>梳理知识点</span>
                 </button>
                 <!-- 全屏按钮 -->
                 <button id="fullscreenBtn" onclick="toggleFullscreen()" 
-                        class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition-colors flex items-center space-x-2">
-                    <span class="material-icons-outlined text-lg">fullscreen</span>
+                        class="bg-cl-primary text-white px-4 py-2 rounded-lg hover:bg-cl-primary-hover transition-colors flex items-center space-x-2">
+                    <svg class="lucide w-6 h-6" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-maximize"/></svg>
                     <span>全屏</span>
                 </button>
             </div>
@@ -199,58 +200,58 @@
             <div class="flex items-center justify-between mb-4 pb-2 border-b">
                 <div class="flex items-center space-x-4">
                     <!-- u12 三视图 Tab：知识脑图(默认)/线性路径/技能树 合并到同一页面，脑图不再是独立视图 -->
-                    <div id="lpViewTabs" class="flex items-center bg-gray-100 rounded-lg p-1">
+                    <div id="lpViewTabs" class="flex items-center bg-cl-bg rounded-lg p-1">
                         <button id="lpTabMindmap" onclick="switchMainView('mindmap')"
-                                class="px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap bg-white text-gray-800 shadow">知识脑图</button>
+                                class="px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap bg-white text-cl-text shadow">知识脑图</button>
                         <button id="lpTabLinear" onclick="switchMainView('linear')"
-                                class="px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap text-gray-500 hover:text-gray-700">线性路径</button>
+                                class="px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap text-cl-text-2 hover:text-cl-text">线性路径</button>
                         <button id="lpTabTree" onclick="switchMainView('tree')"
-                                class="px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap text-gray-500 hover:text-gray-700">技能树</button>
+                                class="px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap text-cl-text-2 hover:text-cl-text">技能树</button>
                         <!-- 线性/技能树专属工具（默认脑图视图下隐藏） -->
                         <div id="lpToolsZone" class="hidden items-center">
-                            <div class="w-px h-5 bg-gray-300 mx-1"></div>
+                            <div class="w-px h-5 bg-cl-border mx-1"></div>
                             <!-- 显示模式切换：全图适配看结构 / 实际大小 1:1 看字（配合拖拽平移） -->
                             <button id="lpSizeToggle" onclick="toggleLpActualSize()"
-                                    class="px-3 py-1 rounded-md text-sm font-medium text-gray-500 hover:text-gray-700">实际大小</button>
+                                    class="px-3 py-1 rounded-md text-sm font-medium text-cl-text-2 hover:text-cl-text">实际大小</button>
                         </div>
                     </div>
                     <!-- 脑图视图专属：搜索/筛选（学习路径 Tab 下隐藏） -->
                     <div id="mmSearchZone" class="flex items-center space-x-4">
                         <input type="text" id="searchInput" placeholder="搜索知识点..." 
-                               class="px-3 py-1 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                               class="px-3 py-1 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-cl-primary"
                                onkeypress="if(event.key==='Enter') searchNodes()">
-                        <button onclick="searchNodes()" class="bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600 whitespace-nowrap">搜索</button>
+                        <button onclick="searchNodes()" class="bg-cl-primary text-white px-3 py-1 rounded text-sm hover:bg-cl-primary-hover whitespace-nowrap">搜索</button>
                         <button id="clearSearchBtn" onclick="clearSearch()" 
-                                class="bg-yellow-500 text-white px-3 py-1 rounded text-sm hover:bg-yellow-600 hidden">
+                                class="bg-cl-warning text-white px-3 py-1 rounded text-sm hover:bg-cl-warning hidden">
                             清除搜索
                         </button>
-                        <div class="text-xs text-gray-500 flex items-center space-x-1">
+                        <div class="text-xs text-cl-text-2 flex items-center space-x-1">
                             <span>💡</span>
                             <span>点击</span>
-                            <div class="w-3 h-3 bg-blue-500 rounded-full"></div>
-                            <div class="w-3 h-3 bg-green-500 rounded-full"></div>
+                            <div class="w-3 h-3 bg-cl-primary rounded-full"></div>
+                            <div class="w-3 h-3 bg-cl-secondary rounded-full"></div>
                             <span>筛选子节点</span>
                         </div>
                     </div>
                 </div>
                 <div class="flex items-center space-x-2">
                     <button id="clearFilterBtn" onclick="restoreAllNodes()" 
-                            class="bg-purple-500 text-white px-3 py-1 rounded text-sm hover:bg-purple-600 hidden">
+                            class="bg-cl-primary text-white px-3 py-1 rounded text-sm hover:bg-cl-primary-hover hidden">
                         清除筛选
                     </button>
-                    <button onclick="zoomIn()" class="bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded text-sm whitespace-nowrap">放大</button>
-                    <button onclick="zoomOut()" class="bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded text-sm whitespace-nowrap">缩小</button>
-                    <button onclick="resetView()" class="bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded text-sm whitespace-nowrap">重置</button>
+                    <button onclick="zoomIn()" class="bg-cl-bg hover:bg-cl-primary-soft px-2 py-1 rounded text-sm whitespace-nowrap">放大</button>
+                    <button onclick="zoomOut()" class="bg-cl-bg hover:bg-cl-primary-soft px-2 py-1 rounded text-sm whitespace-nowrap">缩小</button>
+                    <button onclick="resetView()" class="bg-cl-bg hover:bg-cl-primary-soft px-2 py-1 rounded text-sm whitespace-nowrap">重置</button>
                     <!-- 全屏模式下的退出按钮 -->
                     <button id="exitFullscreenBtn" onclick="exitFullscreen()" 
-                            class="bg-red-500 text-white px-3 py-1 rounded text-sm hover:bg-red-600 hidden">
-                        <span class="material-icons-outlined text-sm">fullscreen_exit</span>
+                            class="bg-cl-danger text-white px-3 py-1 rounded text-sm hover:bg-cl-danger hidden">
+                        <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-minimize"/></svg>
                     </button>
                     
                     <!-- 重置高亮按钮 -->
                     <button id="resetHighlightBtn" onclick="resetHighlight()" 
-                            class="bg-gray-600 text-white px-3 py-1 rounded text-sm hover:bg-gray-700 ml-2">
-                        <span class="material-icons-outlined text-sm">refresh</span>
+                            class="bg-cl-text-2 text-white px-3 py-1 rounded text-sm hover:bg-cl-text ml-2">
+                        <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-refresh-cw"/></svg>
                         重置
                     </button>
                 </div>
@@ -263,19 +264,19 @@
             
             <!-- 学习路径图例（HTML 悬浮卡片）：2026-10-09 修复——原 SVG 内联图例被 viewBox(3200宽) 缩到约 0.37 倍，
                  字号 12px 实际只剩 ~4px 且不受放大缩小控制，改用 HTML 卡片后字号固定清晰可读 -->
-            <div id="learningLegendCard" class="hidden absolute bottom-6 right-6 bg-white border border-gray-200 rounded-lg shadow-lg px-4 py-3 max-w-xs z-10">
-                <div class="text-sm font-bold text-gray-800 mb-2">节点类型说明</div>
+            <div id="learningLegendCard" class="hidden absolute bottom-6 right-6 bg-white border border-cl-border rounded-lg shadow-lg px-4 py-3 max-w-xs z-10">
+                <div class="text-sm font-bold text-cl-text mb-2">节点类型说明</div>
                 <div id="learningLegendItems" class="space-y-1.5"></div>
             </div>
             
             <!-- 学习路径节点悬停提示（fixed 定位跟随鼠标，不依赖图内文字就能看清全名/状态/前序） -->
-            <div id="lpTooltip" class="hidden fixed z-50 max-w-xs bg-gray-900 text-white text-xs rounded-lg px-3 py-2 shadow-lg pointer-events-none leading-relaxed"></div>
+            <div id="lpTooltip" class="hidden fixed z-50 max-w-xs bg-cl-text text-white text-xs rounded-lg px-3 py-2 shadow-lg pointer-events-none leading-relaxed"></div>
             
             <!-- 加载状态 -->
             <div id="loadingState" class="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center hidden">
                 <div class="text-center">
-                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto mb-4"></div>
-                    <p class="text-gray-600">正在生成知识脑图...</p>
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-cl-primary mx-auto mb-4"></div>
+                    <p class="text-cl-text-2">正在生成知识脑图...</p>
                 </div>
             </div>
         </div>
@@ -391,16 +392,16 @@ function tryLoadSubjectsWithRetry(retryCount = 0) {
         const container = document.getElementById('subjectsContainer');
         if (container) {
             container.innerHTML = `
-                <div class="col-span-full text-center py-8 text-red-600">
-                    <span class="material-icons-outlined text-4xl mb-4">error</span>
+                <div class="col-span-full text-center py-8 text-cl-danger">
+                    <svg class="lucide w-5 h-5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-alert-circle"/></svg>
                     <p class="text-lg font-semibold mb-2">WebChannel连接失败</p>
                     <p class="text-sm mb-4">前后端通信未建立，请刷新页面重试</p>
                     <button onclick="forceReinitialize()" 
-                            class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 mr-2">
+                            class="bg-cl-primary text-white px-4 py-2 rounded-lg hover:bg-cl-primary-hover mr-2">
                         重新初始化
                     </button>
                     <button onclick="location.reload()" 
-                            class="bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600">
+                            class="bg-cl-text-2 text-white px-4 py-2 rounded-lg hover:bg-cl-text">
                         刷新页面
                     </button>
                 </div>
@@ -536,8 +537,8 @@ async function loadSubjectsForManager() {
         const container = document.getElementById('subjectsList');
         if (container) {
             container.innerHTML = `
-                <div class="text-center py-4 text-red-600">
-                    <span class="material-icons-outlined text-2xl mb-2">error</span>
+                <div class="text-center py-4 text-cl-danger">
+                    <svg class="lucide w-7 h-7" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-alert-circle"/></svg>
                     <p>加载失败: ${error.message}</p>
                 </div>
             `;
@@ -552,8 +553,8 @@ function renderSubjectsForManager(subjects) {
     
     if (subjects.length === 0) {
         container.innerHTML = `
-            <div class="text-center py-4 text-gray-500">
-                <span class="material-icons-outlined text-2xl mb-2">folder_open</span>
+            <div class="text-center py-4 text-cl-text-2">
+                <svg class="lucide w-7 h-7" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-folder-open"/></svg>
                 <p>暂无科目</p>
             </div>
         `;
@@ -561,30 +562,30 @@ function renderSubjectsForManager(subjects) {
     }
     
     container.innerHTML = subjects.map(subject => `
-        <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+        <div class="flex items-center justify-between p-4 bg-cl-bg rounded-lg">
             <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-                    <span class="material-icons-outlined text-blue-600">folder</span>
+                <div class="w-10 h-10 bg-cl-primary-soft rounded-full flex items-center justify-center">
+                    <svg class="lucide w-5 h-5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-folder"/></svg>
                 </div>
                 <div>
-                    <h4 class="font-semibold text-gray-800">${subject.name}</h4>
-                    <p class="text-sm text-gray-600">${subject.knowledge_count} 个知识点</p>
+                    <h4 class="font-semibold text-cl-text">${subject.name}</h4>
+                    <p class="text-sm text-cl-text-2">${subject.knowledge_count} 个知识点</p>
                 </div>
             </div>
             <div class="flex items-center space-x-2">
                 <button onclick="editSubject('${subject.name}')" 
-                        class="text-blue-600 hover:text-blue-800 p-1" title="编辑">
-                    <span class="material-icons-outlined text-sm">edit</span>
+                        class="text-cl-primary hover:text-cl-primary-hover p-1" title="编辑">
+                    <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-edit"/></svg>
                 </button>
                 ${subject.can_delete ? `
                     <button onclick="deleteSubject('${subject.name}')" 
-                            class="text-red-600 hover:text-red-800 p-1" title="删除">
-                        <span class="material-icons-outlined text-sm">delete</span>
+                            class="text-cl-danger hover:text-cl-danger p-1" title="删除">
+                        <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-trash-2"/></svg>
                     </button>
                 ` : `
-                    <button class="text-gray-400 p-1 cursor-not-allowed" 
+                    <button class="text-cl-text-3 p-1 cursor-not-allowed" 
                             title="该科目包含知识点，无法删除">
-                        <span class="material-icons-outlined text-sm">delete</span>
+                        <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-trash-2"/></svg>
                     </button>
                 `}
             </div>
@@ -776,12 +777,12 @@ async function loadSubjects() {
         const container = document.getElementById('subjectsContainer');
         if (container) {
             container.innerHTML = `
-                <div class="col-span-full text-center py-8 text-red-600">
-                    <span class="material-icons-outlined text-4xl mb-4">error</span>
+                <div class="col-span-full text-center py-8 text-cl-danger">
+                    <svg class="lucide w-5 h-5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-alert-circle"/></svg>
                     <p class="text-lg font-semibold mb-2">加载失败</p>
                     <p class="text-sm">${error.message}</p>
                     <button onclick="loadSubjects()" 
-                            class="mt-4 bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600">
+                            class="mt-4 bg-cl-primary text-white px-4 py-2 rounded-lg hover:bg-cl-primary-hover">
                         重试
                     </button>
                 </div>
@@ -802,12 +803,11 @@ function renderSubjects(subjects) {
     
     if (subjects.length === 0) {
         container.innerHTML = `
-            <div class="col-span-full text-center py-8">
-                <span class="material-icons-outlined text-4xl text-gray-400 mb-4">folder_open</span>
-                <p class="text-lg font-semibold text-gray-600 mb-2">暂无科目</p>
-                <p class="text-sm text-gray-500 mb-4">点击右上角的"科目管理"按钮添加新科目，或先在“学”中生成知识点</p>
+            <div class="cl-empty col-span-full">
+                <p class="text-lg font-semibold text-cl-text-2">暂无科目</p>
+                <p class="text-sm text-cl-text-2">点击右上角的"科目管理"按钮添加新科目，或先在“学”中生成知识点</p>
                 <button onclick="openSubjectManager()" 
-                        class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600">
+                        class="cl-btn-primary !h-10 !px-5 mt-1">
                     添加科目
                 </button>
             </div>
@@ -817,37 +817,37 @@ function renderSubjects(subjects) {
     
     // 预定义的颜色主题
     const colorThemes = [
-        { bg: 'bg-blue-100', text: 'text-blue-600', hover: 'hover:border-blue-400', icon: 'code' },
-        { bg: 'bg-purple-100', text: 'text-purple-600', hover: 'hover:border-purple-400', icon: 'psychology' },
-        { bg: 'bg-green-100', text: 'text-green-600', hover: 'hover:border-green-400', icon: 'account_tree' },
-        { bg: 'bg-orange-100', text: 'text-orange-600', hover: 'hover:border-orange-400', icon: 'smart_toy' },
-        { bg: 'bg-red-100', text: 'text-red-600', hover: 'hover:border-red-400', icon: 'science' },
-        { bg: 'bg-indigo-100', text: 'text-indigo-600', hover: 'hover:border-indigo-400', icon: 'calculate' },
-        { bg: 'bg-pink-100', text: 'text-pink-600', hover: 'hover:border-pink-400', icon: 'palette' },
-        { bg: 'bg-teal-100', text: 'text-teal-600', hover: 'hover:border-teal-400', icon: 'language' }
+        { bg: 'bg-blue-100', text: 'text-blue-600', hover: 'hover:border-blue-400', icon: 'code', iconLuc: 'brain' },
+        { bg: 'bg-purple-100', text: 'text-purple-600', hover: 'hover:border-purple-400', icon: 'psychology', iconLuc: 'lightbulb' },
+        { bg: 'bg-green-100', text: 'text-green-600', hover: 'hover:border-green-400', icon: 'account_tree', iconLuc: 'list-tree' },
+        { bg: 'bg-orange-100', text: 'text-orange-600', hover: 'hover:border-orange-400', icon: 'smart_toy', iconLuc: 'graduation-cap' },
+        { bg: 'bg-red-100', text: 'text-red-600', hover: 'hover:border-red-400', icon: 'science', iconLuc: 'flask-conical' },
+        { bg: 'bg-indigo-100', text: 'text-indigo-600', hover: 'hover:border-indigo-400', icon: 'calculate', iconLuc: 'target' },
+        { bg: 'bg-pink-100', text: 'text-pink-600', hover: 'hover:border-pink-400', icon: 'palette', iconLuc: 'palette' },
+        { bg: 'bg-teal-100', text: 'text-teal-600', hover: 'hover:border-teal-400', icon: 'language', iconLuc: 'globe' }
     ];
     
     container.innerHTML = subjects.map((subject, index) => {
         const theme = colorThemes[index % colorThemes.length];
         return `
-            <div class="subject-card bg-white rounded-xl border-2 border-gray-200 ${theme.hover} hover:shadow-lg cursor-pointer transition-all duration-300 p-6" 
+            <div class="subject-card bg-white rounded-xl border-2 border-cl-border ${theme.hover} hover:shadow-lg cursor-pointer transition-all duration-300 p-6" 
                  data-subject="${subject.name}" onclick="selectSubject('${subject.name}')">
                 <div class="text-center">
                     <div class="w-16 h-16 ${theme.bg} rounded-full flex items-center justify-center mx-auto mb-4">
-                        <span class="material-icons-outlined text-2xl ${theme.text}">${theme.icon}</span>
+                        <svg class="lucide w-7 h-7 ${theme.text}" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-${theme.iconLuc}"/></svg>
                     </div>
-                    <h3 class="text-lg font-semibold text-gray-800 mb-2">${subject.name}</h3>
-                    <div class="flex items-center justify-center space-x-2 text-sm text-gray-600">
-                        <span class="material-icons-outlined text-sm">lightbulb</span>
+                    <h3 class="text-lg font-semibold text-cl-text mb-2">${subject.name}</h3>
+                    <div class="flex items-center justify-center space-x-2 text-sm text-cl-text-2">
+                        <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-lightbulb"/></svg>
                         <span>${subject.knowledge_count} 个知识点</span>
                     </div>
-                    <div class="mt-4 pt-4 border-t border-gray-100">
+                    <div class="mt-4 pt-4 border-t border-cl-border">
                         ${subject.knowledge_count > 0 ? `
                         <span class="inline-flex items-center text-sm ${theme.text} font-medium">
                             点击进入脑图
-                            <span class="material-icons-outlined ml-1 text-sm">arrow_forward</span>
+                            <svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-arrow-right"/></svg>
                         </span>` : `
-                        <span class="inline-flex items-center text-sm text-gray-400">暂无知识点，先在“学”中生成</span>`}
+                        <span class="inline-flex items-center text-sm text-cl-text-3">暂无知识点，先在“学”中生成</span>`}
                     </div>
                 </div>
             </div>
@@ -872,12 +872,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const container = document.getElementById('subjectsContainer');
             if (container) {
                 container.innerHTML = `
-                    <div class="col-span-full text-center py-8 text-red-600">
-                        <span class="material-icons-outlined text-4xl mb-4">error</span>
+                    <div class="col-span-full text-center py-8 text-cl-danger">
+                        <svg class="lucide w-5 h-5" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-alert-circle"/></svg>
                         <p class="text-lg font-semibold mb-2">WebChannel连接失败</p>
                         <p class="text-sm mb-4">前后端通信未建立，请刷新页面重试</p>
                         <button onclick="location.reload()" 
-                                class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600">
+                                class="bg-cl-primary text-white px-4 py-2 rounded-lg hover:bg-cl-primary-hover">
                             刷新页面
                         </button>
                     </div>
@@ -1146,14 +1146,14 @@ async function generateMindmap(subjectName, forceRefresh = false) {
                     log(`💾 使用缓存的脑图数据`);
                     log(`📅 缓存时间: ${result.mindmap.updated_time || 'unknown'}`);
                     log(`🔢 版本: ${result.mindmap.version || 1}`);
-                    cacheStatusElement.innerHTML = `<span class="text-green-600">💾 缓存数据</span> | 版本: ${result.mindmap.version || 1}`;
+                    cacheStatusElement.innerHTML = `<span class="text-cl-secondary">💾 缓存数据</span> | 版本: ${result.mindmap.version || 1}`;
                 } else if (cacheStatus === 'newly_generated') {
                     log(`🆕 使用新生成的脑图数据`);
                     log(`🤖 LLM生成完成并已缓存`);
-                    cacheStatusElement.innerHTML = `<span class="text-blue-600">🆕 新生成</span> | 已缓存`;
+                    cacheStatusElement.innerHTML = `<span class="text-cl-primary">🆕 新生成</span> | 已缓存`;
                 } else {
                     log(`✅ 使用真实脑图数据`);
-                    cacheStatusElement.innerHTML = `<span class="text-gray-600">✅ 数据加载</span>`;
+                    cacheStatusElement.innerHTML = `<span class="text-cl-text-2">✅ 数据加载</span>`;
                 }
                 
                 log(`📊 节点数: ${result.mindmap.data.nodes?.length || 0}`);
@@ -1473,7 +1473,7 @@ function renderMindmap() {
     nodeGroups.append('circle')
         .attr('r', d => mindmapNodeRadius(d)) // 评审 m-2：与碰撞/贴合共用单一源
         .attr('fill', d => {
-            if (d.type === 'center') return '#3B82F6';
+            if (d.type === 'center') return '#F97316';
             if (d.type === 'category') return '#10B981';
             
             // 知识点根据熟练度设置颜色深度
@@ -2012,7 +2012,7 @@ async function refreshMindmapCache() {
     // 更新按钮状态
     const refreshBtn = document.getElementById('refreshCacheBtn');
     const originalText = refreshBtn.innerHTML;
-    refreshBtn.innerHTML = '<span class="material-icons-outlined text-sm animate-spin">refresh</span><span>刷新中...</span>';
+    refreshBtn.innerHTML = '<svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-refresh-cw"/></svg><span>刷新中...</span>';
     refreshBtn.disabled = true;
     
     try {
@@ -2398,7 +2398,7 @@ async function regenerateAllViews() {
     }
     const btn = document.getElementById('generateLearningPathBtn');
     const originalText = btn.innerHTML;
-    btn.innerHTML = '<span class="material-icons-outlined text-sm animate-spin">refresh</span><span>梳理中...</span>';
+    btn.innerHTML = '<svg class="lucide w-4 h-4" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-refresh-cw"/></svg><span>梳理中...</span>';
     btn.disabled = true;
     try {
         // 1) 脑图：清缓存重生成
@@ -2739,8 +2739,8 @@ function renderLpViewWithUpgrade() {
 function updateLpTabStyles() {
     // u12：三视图 Tab 高亮态（新增知识脑图 Tab），状态源 currentMainView
     const defs = [['lpTabMindmap', 'mindmap'], ['lpTabLinear', 'linear'], ['lpTabTree', 'tree']];
-    const active = 'bg-white text-gray-800 shadow';
-    const inactive = 'text-gray-500 hover:text-gray-700';
+    const active = 'bg-white text-cl-text shadow';
+    const inactive = 'text-cl-text-2 hover:text-cl-text';
     defs.forEach(([id, v]) => {
         const b = document.getElementById(id);
         if (b) b.className = `px-3 py-1 rounded-md text-sm font-medium whitespace-nowrap ${currentMainView === v ? active : inactive}`;
@@ -2801,13 +2801,13 @@ function showLearningLegend(mode) {
             { line: true, label: '连线方向：前序知识点 → 依赖它的知识点' }
         ];
         itemsBox.innerHTML = items.map(it => `
-            <div class="flex items-center space-x-2 text-sm text-gray-700">
+            <div class="flex items-center space-x-2 text-sm text-cl-text">
                 ${it.line
-                    ? '<span class="inline-block w-4 border-t-2 border-gray-400"></span>'
+                    ? '<span class="inline-block w-4 border-t-2 border-cl-text-3"></span>'
                     : `<span class="inline-block w-4 h-4 rounded-full border border-white shadow-sm" style="background:${it.color}"></span>`}
                 <span>${it.label}</span>
             </div>`).join('') +
-            '<div class="text-xs text-gray-500 pt-1">前序全部点亮后，即可去学右侧对应的知识点；悬停节点看全名与前序，点「实际大小」放大到能读字</div>';
+            '<div class="text-xs text-cl-text-2 pt-1">前序全部点亮后，即可去学右侧对应的知识点；悬停节点看全名与前序，点「实际大小」放大到能读字</div>';
     } else {
         items = [
             { color: '#2196F3', label: '起点 / 阶段 / 终点（蓝色主线卡）' },
@@ -2816,11 +2816,11 @@ function showLearningLegend(mode) {
             { color: '#81C784', label: 'AI 补充知识点（绿色色条）' }
         ];
         itemsBox.innerHTML = items.map(it => `
-            <div class="flex items-center space-x-2 text-sm text-gray-700">
+            <div class="flex items-center space-x-2 text-sm text-cl-text">
                 <span class="inline-block w-4 h-4 rounded-full border border-white shadow-sm" style="background:${it.color}"></span>
                 <span>${it.label}</span>
             </div>`).join('') +
-            '<div class="text-xs text-gray-500 pt-1">点阶段卡高亮该组知识点；悬停卡片看全名与掌握度</div>';
+            '<div class="text-xs text-cl-text-2 pt-1">点阶段卡高亮该组知识点；悬停卡片看全名与掌握度</div>';
     }
     card.classList.remove('hidden');
 }

@@ -161,10 +161,10 @@ window.jsTreeLoading = false;
     }
     
     .knowledge-highlight.active-highlight {
-        background-color: #32C77F;
+        background-color: #F97316;
         color: white;
-        border-color: #28a745;
-        box-shadow: 0 0 8px rgba(50, 199, 127, 0.4);
+        border-color: #EA6C0B;
+        box-shadow: 0 0 8px rgba(249, 115, 22, 0.4);
         animation: pulse-highlight 1s ease-in-out;
     }
     
@@ -376,41 +376,9 @@ window.jsTreeLoading = false;
         flex-direction: column;
     }
     
-    .practice-panel .bg-primary {
-        background-color: #32C77F;
-    }
-    
-    .practice-panel .text-primary {
-        color: #32C77F;
-    }
-    
-    .practice-panel .hover\\:bg-green-600:hover {
-        background-color: #16a34a;
-    }
-    
-    .practice-panel .text-text-dark-brown {
-        color: #715D46;
-    }
-    
-    .practice-panel .text-text-medium-brown {
-        color: #9B8D7D;
-    }
-    
-    .practice-panel .text-text-gray {
-        color: #828282;
-    }
-    
-    .practice-panel .bg-bg-light-gray {
-        background-color: #F2F0ED;
-    }
-    
-    .practice-panel .bg-bg-light-blue-gray {
-        background-color: #F5F7F9;
-    }
-    
-    .practice-panel .bg-bg-light-green {
-        background-color: #E2F2EB;
-    }
+    /* 旧 .practice-panel 硬编码旧色覆盖块已删除（商业视觉换皮批）：
+       它们把 cl-* 设计 token 又强行覆盖回旧绿 #32C77F / 旧灰 #828282 / #F2F0ED，
+       是“代码改了但颜色仍跑偏”的根因；删除后由 Tailwind cl-* 工具类接管 */
 
     /* 右键菜单样式 */
     .context-menu {
@@ -452,7 +420,7 @@ window.jsTreeLoading = false;
         background-color: #f3f4f6;
     }
     .file-item-content.selected {
-        background-color: #32C77F !important;
+        background-color: #F97316 !important;
         color: white !important;
     }
     .file-item-content.drag-over {
@@ -469,7 +437,7 @@ window.jsTreeLoading = false;
     
     .file-item.dragging .file-item-content {
         background-color: rgba(59, 130, 246, 0.1);
-        border: 1px dashed #3b82f6;
+        border: 1px dashed #F97316;
     }
     
     /* 剪切项目的样式 */
@@ -521,9 +489,9 @@ window.jsTreeLoading = false;
     }
     
     .device-item.selected {
-        border-color: #10b981 !important;
-        background-color: #ecfdf5 !important;
-        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
+        border-color: #F97316 !important;
+        background-color: #FFF1E7 !important;
+        box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.15);
     }
     
     /* 电平条动画 */
@@ -642,7 +610,7 @@ window.jsTreeLoading = false;
     /* md文件特殊样式 - 可编辑 */
     #file-tree .jstree-anchor.file-md {
         font-weight: 500;
-        color: #2563eb;
+        color: #F97316;
     }
     
     #file-tree .jstree-anchor.file-md:hover {
@@ -977,7 +945,7 @@ window.jsTreeLoading = false;
     }
     
     /* 文档预览区工具栏样式优化 */
-    #document-area .border-b.border-gray-200 {
+    #document-area .border-b.border-cl-border {
         padding: 12px 16px; /* 减小padding */
     }
     
@@ -987,13 +955,12 @@ window.jsTreeLoading = false;
     }
     
     /* 预览/编辑按钮开关样式 - 类似右侧面板 */
-    #document-area .bg-gray-100 {
-        background-color: #f3f4f6 !important;
+    #document-area .bg-cl-bg {
         border-radius: 8px !important;
         padding: 4px !important;
     }
     
-    #document-area .bg-gray-100 button {
+    #document-area .bg-cl-bg button {
         position: relative;
         transition: all 0.2s ease;
         border-radius: 6px !important;
@@ -1007,7 +974,7 @@ window.jsTreeLoading = false;
        删除旧 #document-area button 硬编码规则，避免 !important 覆盖 classList 方案 */
     
     /* 按钮图标样式 */
-    #document-area .bg-gray-100 button .material-icons-outlined {
+    #document-area .bg-cl-bg button .material-icons-outlined {
         font-size: 14px !important;
         margin-right: 4px !important;
     }
@@ -1031,12 +998,12 @@ window.jsTreeLoading = false;
     #file-structure div#file-tree .jstree-anchor.file-md .jstree-icon:before {
         content: 'description' !important;
         font-family: 'Material Icons Outlined' !important;
-        color: #10b981 !important;
+        color: #F97316 !important;
         font-size: 16px !important;
     }
     
     #file-structure div#file-tree .jstree-anchor.file-md .jstree-icon {
-        color: #10b981 !important;
+        color: #F97316 !important;
         font-family: 'Material Icons Outlined' !important;
     }
     
@@ -1044,7 +1011,7 @@ window.jsTreeLoading = false;
     .jstree-anchor.file-md .jstree-icon:before {
         content: 'description' !important;
         font-family: 'Material Icons Outlined' !important;
-        color: #10b981 !important;
+        color: #F97316 !important;
     }
     
     /* 文档预览区标题宽度限制 - 防止长文件名撑开页面 */
@@ -1057,7 +1024,7 @@ window.jsTreeLoading = false;
     }
     
     /* 确保顶部工具栏不会被撑开 */
-    #document-area .border-b.border-gray-200.p-4 {
+    #document-area .border-b.border-cl-border.p-4 {
         min-width: 0; /* 允许flex子元素收缩 */
     }
     
@@ -1212,7 +1179,7 @@ window.jsTreeLoading = false;
     }
     
     .context-menu-item:hover .material-icons-outlined {
-        color: #4f46e5;
+        color: #F97316;
     }
     
     .context-menu-separator {
@@ -1571,7 +1538,7 @@ window.jsTreeLoading = false;
     .context-menu-item .material-icons-outlined {
         margin-right: 8px;
         font-size: 18px;
-        color: #32C77F;
+        color: #F97316;
     }
     
     .context-menu-separator {
@@ -1643,8 +1610,8 @@ window.jsTreeLoading = false;
             <div class="flex-1 p-4 overflow-y-auto">
                 <div id="preview-content" class="prose max-w-none markdown-content">
                     <div class="cl-empty">
-                        <svg class="w-10 h-10 text-cl-text-3/60 mb-3" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-file-text"/></svg>
                         <p>请选择一个 Markdown 文件进行预览</p>
+                        <button class="cl-btn-ghost !h-9 !text-xs" onclick="importFiles()">导入文件</button>
                     </div>
                 </div>
                 <textarea id="edit-content" class="w-full h-full border border-cl-border rounded-cl p-4 font-mono text-sm resize-none hidden focus:ring-2 focus:ring-cl-primary/30 focus:border-cl-primary" placeholder="在此编辑 Markdown 内容..."></textarea>
@@ -1784,7 +1751,6 @@ window.jsTreeLoading = false;
                         <div id="transcript-content" class="space-y-3">
                             <!-- 占位符内容 -->
                             <div class="cl-empty">
-                                <svg class="w-8 h-8 text-cl-text-3/60 mb-2" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-mic"/></svg>
                                 <p class="text-sm">转写内容将在这里实时显示...</p>
                             </div>
                         </div>
@@ -1809,8 +1775,8 @@ window.jsTreeLoading = false;
             <div class="flex-1 overflow-y-auto">
                 <div id="knowledge-points-container">
                     <div class="cl-empty" id="knowledge-placeholder">
-                        <svg class="w-10 h-10 text-cl-text-3/60 mb-3" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-brain"/></svg>
                         <p>选择文档后可提取知识点</p>
+                        <button class="cl-btn-ghost !h-9 !text-xs" onclick="extractKnowledgePoints()">提取知识点</button>
                     </div>
                     <div id="knowledge-loading" class="text-center py-16 text-cl-primary hidden">
                         <div class="animate-spin mb-4">
@@ -2124,7 +2090,7 @@ window.handleRenameKeydown = function(event, input) {
         // 清空设备列表
         const deviceList = document.getElementById('device-list');
         if (deviceList) {
-            deviceList.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin mr-3"><span class="material-icons-outlined text-primary text-2xl">refresh</span></div><span class="text-text-medium-brown">正在扫描音频设备...</span></div>';
+            deviceList.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin mr-3"><span class="material-icons-outlined text-cl-primary text-2xl">refresh</span></div><span class="text-cl-text-2">正在扫描音频设备...</span></div>';
         }
     };
     
@@ -2218,9 +2184,9 @@ window.handleRenameKeydown = function(event, input) {
             
             // 根据电平调整颜色强度
             if (percentage < 25) {
-                levelBar.className = 'h-full bg-green-400 rounded-full transition-all duration-100 ease-out';
+                levelBar.className = 'h-full bg-cl-secondary rounded-full transition-all duration-100 ease-out';
             } else if (percentage < 50) {
-                levelBar.className = 'h-full bg-gradient-to-r from-green-400 to-yellow-400 rounded-full transition-all duration-100 ease-out';
+                levelBar.className = 'h-full bg-gradient-to-r from-cl-secondary to-yellow-400 rounded-full transition-all duration-100 ease-out';
             } else if (percentage < 75) {
                 levelBar.className = 'h-full bg-gradient-to-r from-green-400 via-yellow-400 to-orange-400 rounded-full transition-all duration-100 ease-out';
             } else {
@@ -2269,7 +2235,7 @@ window.handleRenameKeydown = function(event, input) {
         
         devices.forEach((device, index) => {
             const deviceItem = document.createElement('div');
-            deviceItem.className = 'device-item p-4 border border-gray-200 rounded-lg hover:border-primary hover:bg-blue-50 cursor-pointer transition-all';
+            deviceItem.className = 'device-item p-4 border border-cl-border rounded-lg hover:border-cl-primary hover:bg-cl-primary-soft cursor-pointer transition-all';
             deviceItem.dataset.deviceIndex = device.index;
             deviceItem.dataset.deviceName = device.name;
             
@@ -2277,17 +2243,17 @@ window.handleRenameKeydown = function(event, input) {
                 <div class="flex items-center justify-between">
                     <div class="flex-1">
                         <div class="flex items-center mb-2">
-                            <span class="material-icons-outlined text-primary mr-2">mic</span>
-                            <h3 class="font-medium text-text-dark-brown">${device.displayName}</h3>
+                            <span class="material-icons-outlined text-cl-primary mr-2">mic</span>
+                            <h3 class="font-medium text-cl-text">${device.displayName}</h3>
                         </div>
-                        <div class="text-sm text-text-medium-brown">
+                        <div class="text-sm text-cl-text-2">
                             <span class="mr-4">索引: ${device.index}</span>
                             <span class="mr-4">声道: ${device.channels}</span>
                             <span>采样率: ${device.sampleRate}Hz</span>
                         </div>
                     </div>
                     <div class="flex items-center ml-4">
-                        <span class="material-icons-outlined text-gray-400">radio_button_unchecked</span>
+                        <span class="material-icons-outlined text-cl-text-3">radio_button_unchecked</span>
                     </div>
                 </div>
             `;
@@ -2320,21 +2286,21 @@ window.handleRenameKeydown = function(event, input) {
         // 更新UI显示
         const deviceItems = document.querySelectorAll('.device-item');
         deviceItems.forEach(item => {
-            item.classList.remove('border-primary', 'bg-blue-100', 'selected');
-            item.classList.add('border-gray-200');
+            item.classList.remove('border-cl-primary', 'bg-cl-primary-soft', 'selected');
+            item.classList.add('border-cl-border');
         });
         
         const selectedItem = document.querySelector(`[data-device-index="${deviceIndex}"]`);
         if (selectedItem) {
-            selectedItem.classList.remove('border-gray-200');
-            selectedItem.classList.add('border-primary', 'bg-blue-100', 'selected');
+            selectedItem.classList.remove('border-cl-border');
+            selectedItem.classList.add('border-cl-primary', 'bg-cl-primary-soft', 'selected');
             
             // 更新单选按钮为选中状态
             const radioIcon = selectedItem.querySelector('.material-icons-outlined:last-child');
             if (radioIcon) {
                 radioIcon.textContent = 'radio_button_checked';
-                radioIcon.classList.remove('text-gray-400');
-                radioIcon.classList.add('text-primary');
+                radioIcon.classList.remove('text-cl-text-3');
+                radioIcon.classList.add('text-cl-primary');
             }
         }
         
@@ -2344,8 +2310,8 @@ window.handleRenameKeydown = function(event, input) {
                 const radioIcon = item.querySelector('.material-icons-outlined:last-child');
                 if (radioIcon) {
                     radioIcon.textContent = 'radio_button_unchecked';
-                    radioIcon.classList.remove('text-primary');
-                    radioIcon.classList.add('text-gray-400');
+                    radioIcon.classList.remove('text-cl-primary');
+                    radioIcon.classList.add('text-cl-text-3');
                 }
             }
         });
@@ -2374,14 +2340,14 @@ window.handleRenameKeydown = function(event, input) {
                             const deviceNameSpan = document.getElementById('device-name');
                             if (deviceNameSpan) {
                                 deviceNameSpan.textContent = window.selectedDeviceDisplayName;
-                                deviceNameSpan.className = 'text-green-600 font-medium';
+                                deviceNameSpan.className = 'text-cl-secondary font-medium';
                             }
                             
                             // 启用录音按钮
                             const startBtn = document.getElementById('start-recording-btn');
                             if (startBtn) {
                                 startBtn.disabled = false;
-                                startBtn.className = 'px-3 py-1 text-xs bg-red-500 text-white rounded hover:bg-red-600';
+                                startBtn.className = 'px-3 py-1 text-xs bg-cl-danger text-white rounded hover:bg-cl-danger';
                             }
                             
                             showMessage('设备选择成功', 'success');
@@ -2458,8 +2424,8 @@ window.handleRenameKeydown = function(event, input) {
             deviceList.innerHTML = `
                 <div class="flex items-center justify-center py-8">
                     <div class="text-center">
-                        <span class="material-icons-outlined text-red-500 text-3xl mb-2">error</span>
-                        <p class="text-text-medium-brown">${message}</p>
+                        <span class="material-icons-outlined text-cl-danger text-3xl mb-2">error</span>
+                        <p class="text-cl-text-2">${message}</p>
                     </div>
                 </div>
             `;
@@ -2476,14 +2442,14 @@ window.handleRenameKeydown = function(event, input) {
                         const deviceNameSpan = document.getElementById('device-name');
                         if (deviceNameSpan) {
                             deviceNameSpan.textContent = data.device_name || '已选择设备';
-                            deviceNameSpan.className = 'text-green-600 font-medium';
+                            deviceNameSpan.className = 'text-cl-secondary font-medium';
                         }
                         
                         // 启用录音按钮
                         const startBtn = document.getElementById('start-recording-btn');
                         if (startBtn) {
                             startBtn.disabled = false;
-                            startBtn.className = 'px-3 py-1 text-xs bg-red-500 text-white rounded hover:bg-red-600';
+                            startBtn.className = 'px-3 py-1 text-xs bg-cl-danger text-white rounded hover:bg-cl-danger';
                         }
                     }
                 } catch (e) {
@@ -2504,16 +2470,16 @@ window.handleRenameKeydown = function(event, input) {
         // 根据类型设置样式
         switch (type) {
             case 'success':
-                messageDiv.className += ' bg-green-500 text-white';
+                messageDiv.className += ' bg-cl-secondary text-white';
                 break;
             case 'error':
-                messageDiv.className += ' bg-red-500 text-white';
+                messageDiv.className += ' bg-cl-danger text-white';
                 break;
             case 'warning':
-                messageDiv.className += ' bg-yellow-500 text-white';
+                messageDiv.className += ' bg-cl-warning text-white';
                 break;
             default:
-                messageDiv.className += ' bg-blue-500 text-white';
+                messageDiv.className += ' bg-cl-primary text-white';
         }
         
         messageDiv.textContent = message;
@@ -2663,13 +2629,13 @@ window.handleRenameKeydown = function(event, input) {
             if (transcriptionTextElement) {
                 if (transcriptionText && transcriptionText.length > 0) {
                     transcriptionTextElement.textContent = transcriptionText;
-                    transcriptionTextElement.className = 'text-sm text-gray-700 min-h-[60px] max-h-32 overflow-y-auto';
+                    transcriptionTextElement.className = 'text-sm text-cl-text min-h-[60px] max-h-32 overflow-y-auto';
                 } else {
                     transcriptionTextElement.innerHTML = `
                         <div class="text-center py-4">
-                            <span class="text-red-500">⚠️ 未检测到语音内容</span>
-                            <p class="text-xs text-gray-500 mt-2">可能的原因：</p>
-                            <ul class="text-xs text-gray-500 mt-1 text-left">
+                            <span class="text-cl-danger">⚠️ 未检测到语音内容</span>
+                            <p class="text-xs text-cl-text-2 mt-2">可能的原因：</p>
+                            <ul class="text-xs text-cl-text-2 mt-1 text-left">
                                 <li>• 录音期间没有声音输入</li>
                                 <li>• 音频设备选择不正确</li>
                                 <li>• 音量太小无法识别</li>
@@ -2685,10 +2651,10 @@ window.handleRenameKeydown = function(event, input) {
         if (testButtons) {
             const hasContent = transcriptionText && transcriptionText.length > 0;
             testButtons.innerHTML = `
-                <button class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600" onclick="closeTestRecordingModal(); testAudioSource();">
+                <button class="px-4 py-2 bg-cl-primary text-white rounded hover:bg-cl-primary-hover" onclick="closeTestRecordingModal(); testAudioSource();">
                     ${hasContent ? '重新选择设备' : '选择其他设备'}
                 </button>
-                <button class="px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50" onclick="closeTestRecordingModal()">
+                <button class="px-4 py-2 text-cl-text-2 border border-cl-border rounded hover:bg-cl-bg" onclick="closeTestRecordingModal()">
                     ${hasContent ? '测试通过' : '完成'}
                 </button>
             `;
@@ -2722,8 +2688,8 @@ window.handleRenameKeydown = function(event, input) {
         if (deviceNameElement) {
             deviceNameElement.textContent = deviceName || '未选择设备';
             deviceNameElement.className = deviceName 
-                ? 'text-sm font-medium text-green-700 bg-green-50 px-3 py-1 rounded-full inline-block'
-                : 'text-sm font-medium text-gray-700 bg-blue-50 px-3 py-1 rounded-full inline-block';
+                ? 'text-sm font-medium text-cl-secondary bg-cl-secondary-soft px-3 py-1 rounded-full inline-block'
+                : 'text-sm font-medium text-cl-text bg-cl-primary-soft px-3 py-1 rounded-full inline-block';
         }
     }
     
@@ -2926,10 +2892,10 @@ window.handleRenameKeydown = function(event, input) {
         
         if (isRecording) {
             if (isPaused) {
-                statusDiv.innerHTML = '<span class="material-icons-outlined mr-1 text-sm text-yellow-500">pause</span><span class="text-yellow-500">录音已暂停</span>';
+                statusDiv.innerHTML = '<span class="material-icons-outlined mr-1 text-sm text-cl-warning">pause</span><span class="text-cl-warning">录音已暂停</span>';
                 pauseBtn.textContent = '继续录音';
             } else {
-                statusDiv.innerHTML = '<span class="material-icons-outlined mr-1 text-sm text-red-500">mic</span><span class="text-red-500">录音中...</span>';
+                statusDiv.innerHTML = '<span class="material-icons-outlined mr-1 text-sm text-cl-danger">mic</span><span class="text-cl-danger">录音中...</span>';
                 pauseBtn.textContent = '暂停录音';
             }
             
@@ -3148,7 +3114,7 @@ window.handleRenameKeydown = function(event, input) {
             if (!timestamp.querySelector('.summarized-mark')) {
                 // 添加小√图标
                 const checkMark = document.createElement('span');
-                checkMark.className = 'summarized-mark text-green-500 ml-1';
+                checkMark.className = 'summarized-mark text-cl-secondary ml-1';
                 checkMark.innerHTML = '✓';
                 checkMark.title = '已总结';
                 timestamp.appendChild(checkMark);
@@ -3171,11 +3137,11 @@ window.handleRenameKeydown = function(event, input) {
     function clearTranscriptSelection() {
         selectedTranscriptTexts.forEach(item => {
             const element = item.element;
-            element.classList.remove('bg-bg-light-green');
+            element.classList.remove('bg-cl-secondary-soft');
             const textP = element.querySelector('p');
             if (textP) {
-                textP.classList.remove('text-text-dark-brown');
-                textP.classList.add('text-text-medium-brown');
+                textP.classList.remove('text-cl-text');
+                textP.classList.add('text-cl-text-2');
             }
         });
         selectedTranscriptTexts = [];
@@ -3278,19 +3244,19 @@ window.handleRenameKeydown = function(event, input) {
         
         // 创建转写条目容器
         const transcriptItem = document.createElement('div');
-        transcriptItem.className = 'flex cursor-pointer hover:bg-blue-50 p-2 rounded-lg transition-colors';
+        transcriptItem.className = 'flex cursor-pointer hover:bg-cl-primary-soft p-2 rounded-lg transition-colors';
         
         // 添加多选功能
         transcriptItem.addEventListener('click', function() {
-            const isSelected = this.classList.contains('bg-bg-light-green');
+            const isSelected = this.classList.contains('bg-cl-secondary-soft');
             const textP = this.querySelector('p');
             
             if (isSelected) {
                 // 取消选中
-                this.classList.remove('bg-bg-light-green');
+                this.classList.remove('bg-cl-secondary-soft');
                 if (textP) {
-                    textP.classList.remove('text-text-dark-brown');
-                    textP.classList.add('text-text-medium-brown');
+                    textP.classList.remove('text-cl-text');
+                    textP.classList.add('text-cl-text-2');
                 }
                 // 从选中列表中移除
                 const index = selectedTranscriptTexts.findIndex(item => item.text === text);
@@ -3300,10 +3266,10 @@ window.handleRenameKeydown = function(event, input) {
                 debugLog('取消选中转写文本: ' + text);
             } else {
                 // 选中
-                this.classList.add('bg-bg-light-green');
+                this.classList.add('bg-cl-secondary-soft');
                 if (textP) {
-                    textP.classList.remove('text-text-medium-brown');
-                    textP.classList.add('text-text-dark-brown');
+                    textP.classList.remove('text-cl-text-2');
+                    textP.classList.add('text-cl-text');
                 }
                 // 添加到选中列表
                 selectedTranscriptTexts.push({
@@ -3319,13 +3285,13 @@ window.handleRenameKeydown = function(event, input) {
         
         // 创建时间戳
         const timestamp = document.createElement('span');
-        timestamp.className = 'text-sm font-semibold text-primary mr-3 flex-shrink-0';
+        timestamp.className = 'text-sm font-semibold text-cl-primary mr-3 flex-shrink-0';
         timestamp.textContent = timeString;
         
         // 如果已总结，添加标记
         if (isSummarized) {
             const checkMark = document.createElement('span');
-            checkMark.className = 'summarized-mark text-green-500 ml-1';
+            checkMark.className = 'summarized-mark text-cl-secondary ml-1';
             checkMark.innerHTML = '✓';
             checkMark.title = '已总结';
             timestamp.appendChild(checkMark);
@@ -3333,7 +3299,7 @@ window.handleRenameKeydown = function(event, input) {
         
         // 创建文本内容
         const textContent = document.createElement('p');
-        textContent.className = 'text-text-medium-brown flex-1 leading-relaxed';
+        textContent.className = 'text-cl-text-2 flex-1 leading-relaxed';
         textContent.textContent = text;
         
         // 组装转写条目
@@ -3359,19 +3325,19 @@ window.handleRenameKeydown = function(event, input) {
         
         // 创建转写条目容器，参考录音室UI样式
         const transcriptItem = document.createElement('div');
-        transcriptItem.className = 'flex cursor-pointer hover:bg-blue-50 p-2 rounded-lg transition-colors';
+        transcriptItem.className = 'flex cursor-pointer hover:bg-cl-primary-soft p-2 rounded-lg transition-colors';
         
         // 添加多选功能
         transcriptItem.addEventListener('click', function() {
-            const isSelected = this.classList.contains('bg-bg-light-green');
+            const isSelected = this.classList.contains('bg-cl-secondary-soft');
             const textP = this.querySelector('p');
             
             if (isSelected) {
                 // 取消选中
-                this.classList.remove('bg-bg-light-green');
+                this.classList.remove('bg-cl-secondary-soft');
                 if (textP) {
-                    textP.classList.remove('text-text-dark-brown');
-                    textP.classList.add('text-text-medium-brown');
+                    textP.classList.remove('text-cl-text');
+                    textP.classList.add('text-cl-text-2');
                 }
                 // 从选中列表中移除
                 const index = selectedTranscriptTexts.findIndex(item => item.text === text);
@@ -3381,10 +3347,10 @@ window.handleRenameKeydown = function(event, input) {
                 debugLog('取消选中转写文本: ' + text);
             } else {
                 // 选中
-                this.classList.add('bg-bg-light-green');
+                this.classList.add('bg-cl-secondary-soft');
                 if (textP) {
-                    textP.classList.remove('text-text-medium-brown');
-                    textP.classList.add('text-text-dark-brown');
+                    textP.classList.remove('text-cl-text-2');
+                    textP.classList.add('text-cl-text');
                 }
                 // 添加到选中列表
                 selectedTranscriptTexts.push({
@@ -3400,14 +3366,14 @@ window.handleRenameKeydown = function(event, input) {
         
         // 创建时间戳
         const timestamp = document.createElement('span');
-        timestamp.className = 'text-sm font-semibold text-primary mr-3 flex-shrink-0';
+        timestamp.className = 'text-sm font-semibold text-cl-primary mr-3 flex-shrink-0';
         const currentTime = new Date();
         const timeString = `[${currentTime.getHours().toString().padStart(2, '0')}:${currentTime.getMinutes().toString().padStart(2, '0')}:${currentTime.getSeconds().toString().padStart(2, '0')}]`;
         timestamp.textContent = timeString;
         
         // 创建文本内容
         const textContent = document.createElement('p');
-        textContent.className = 'text-text-medium-brown flex-1 leading-relaxed';
+        textContent.className = 'text-cl-text-2 flex-1 leading-relaxed';
         textContent.textContent = text;
         
         // 组装转写条目
@@ -3523,58 +3489,58 @@ window.handleRenameKeydown = function(event, input) {
             <div id="device-selector-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
                 <div class="bg-white rounded-lg w-full max-w-lg max-h-[90vh] flex flex-col">
                     <div class="flex justify-between items-center p-6 pb-4 border-b">
-                        <h3 class="text-lg font-semibold text-gray-800">选择音频输入源</h3>
-                        <button onclick="closeDeviceSelector()" class="text-gray-500 hover:text-gray-700">
+                        <h3 class="text-lg font-semibold text-cl-text">选择音频输入源</h3>
+                        <button onclick="closeDeviceSelector()" class="text-cl-text-2 hover:text-cl-text">
                             <span class="material-icons-outlined">close</span>
                         </button>
                     </div>
                     
                     <!-- 使用提示 -->
-                    <div class="px-6 py-3 bg-blue-50 border-b">
-                        <p class="text-sm text-blue-700 mb-2">💡 <strong>使用提示：</strong></p>
-                        <p class="text-xs text-blue-600">1. 先播放您想录制的声音（网课视频、音乐等）</p>
-                        <p class="text-xs text-blue-600">2. 点击"刷新并检测活跃设备"按钮</p>
-                        <p class="text-xs text-blue-600">3. 点击"检测"快速测试兼容性，或"录制"进行真实测试</p>
+                    <div class="px-6 py-3 bg-cl-primary-soft border-b border-cl-border">
+                        <p class="text-sm text-cl-text mb-2">💡 <strong>使用提示：</strong></p>
+                        <p class="text-xs text-cl-text-2">1. 先播放您想录制的声音（网课视频、音乐等）</p>
+                        <p class="text-xs text-cl-text-2">2. 点击"刷新并检测活跃设备"按钮</p>
+                        <p class="text-xs text-cl-text-2">3. 点击"检测"快速测试兼容性，或"录制"进行真实测试</p>
                     </div>
                     
                     <!-- 刷新按钮 -->
                     <div class="px-6 py-3 border-b">
-                        <button onclick="refreshActiveDevices()" class="w-full bg-green-500 text-white py-2 rounded hover:bg-green-600 text-sm">
+                        <button onclick="refreshActiveDevices()" class="w-full bg-cl-secondary text-white py-2 rounded hover:bg-cl-secondary text-sm">
                             🔄 刷新并检测活跃设备
                         </button>
                     </div>
                     
                     <div class="flex-1 overflow-y-auto px-6 py-4">
-                        <p class="text-sm text-gray-600 mb-3">请选择录音模式：</p>
+                        <p class="text-sm text-cl-text-2 mb-3">请选择录音模式：</p>
                         
                         <!-- 系统音频设备 -->
                         <div class="mb-4">
-                            <h4 class="text-sm font-medium text-blue-700 mb-2">🔊 系统音频录制（网课学习）</h4>
+                            <h4 class="text-sm font-medium text-cl-primary mb-2">🔊 系统音频录制（网课学习）</h4>
                             <div id="system-audio-devices" class="space-y-2">
                                 ${deviceData.systemAudioDevices && deviceData.systemAudioDevices.length > 0 
                                     ? deviceData.systemAudioDevices.map(device => `
-                                        <div class="border rounded p-2 hover:bg-gray-50">
+                                        <div class="border rounded p-2 hover:bg-cl-bg">
                                             <label class="flex items-center cursor-pointer">
                                                 <input type="radio" name="audio-device" value="${device.index}" data-name="${device.name}" data-type="${device.type}" class="mr-3">
                                                 <div class="flex-1">
                                                     <div class="font-medium text-sm">${device.displayName}</div>
-                                                    <div class="text-xs text-gray-500">${device.description}</div>
-                                                    <div id="device-status-${device.index}" class="text-xs text-gray-400 mt-1">点击刷新检测活跃状态</div>
+                                                    <div class="text-xs text-cl-text-2">${device.description}</div>
+                                                    <div id="device-status-${device.index}" class="text-xs text-cl-text-3 mt-1">点击刷新检测活跃状态</div>
                                                 </div>
                                                 <div class="ml-2 flex space-x-1">
                                                     <button type="button" onclick="testDeviceCompatibility(${device.index}, '${device.name}', '${device.type}')" 
-                                                            class="px-2 py-1 text-xs bg-green-500 text-white rounded hover:bg-green-600" title="快速兼容性测试">
+                                                            class="px-2 py-1 text-xs bg-cl-secondary text-white rounded hover:bg-cl-secondary" title="快速兼容性测试">
                                                         检测
                                                     </button>
                                                     <button type="button" onclick="testDevice(${device.index}, '${device.name}', '${device.type}')" 
-                                                            class="px-2 py-1 text-xs bg-blue-500 text-white rounded hover:bg-blue-600" title="真实录制测试">
+                                                            class="px-2 py-1 text-xs bg-cl-primary text-white rounded hover:bg-cl-primary-hover" title="真实录制测试">
                                                         录制
                                                     </button>
                                                 </div>
                                             </label>
                                         </div>
                                     `).join('')
-                                    : `<div class="text-sm text-gray-500 italic p-3 bg-yellow-50 border border-yellow-200 rounded">
+                                    : `<div class="text-sm text-cl-text-2 italic p-3 bg-cl-warning/10 border border-cl-warning/30 rounded">
                                         <p class="mb-2">⚠️ 未找到系统音频设备</p>
                                         <p class="text-xs">要录制电脑播放的声音，请按以下步骤操作：</p>
                                         <ol class="text-xs mt-1 ml-4 list-decimal">
@@ -3590,42 +3556,42 @@ window.handleRenameKeydown = function(event, input) {
                         
                         <!-- 麦克风设备 -->
                         <div class="mb-4">
-                            <h4 class="text-sm font-medium text-green-700 mb-2">🎤 麦克风录制（线下听课）</h4>
+                            <h4 class="text-sm font-medium text-cl-secondary mb-2">🎤 麦克风录制（线下听课）</h4>
                             <div id="microphone-devices" class="space-y-2">
                                 ${deviceData.inputDevices && deviceData.inputDevices.length > 0 
                                     ? deviceData.inputDevices.map(device => `
-                                        <div class="border rounded p-2 hover:bg-gray-50">
+                                        <div class="border rounded p-2 hover:bg-cl-bg">
                                             <label class="flex items-center cursor-pointer">
                                                 <input type="radio" name="audio-device" value="${device.index}" data-name="${device.name}" data-type="${device.type}" class="mr-3">
                                                 <div class="flex-1">
                                                     <div class="font-medium text-sm">${device.displayName}</div>
-                                                    <div class="text-xs text-gray-500">${device.description}</div>
-                                                    <div id="device-status-${device.index}" class="text-xs text-gray-400 mt-1">点击刷新检测活跃状态</div>
+                                                    <div class="text-xs text-cl-text-2">${device.description}</div>
+                                                    <div id="device-status-${device.index}" class="text-xs text-cl-text-3 mt-1">点击刷新检测活跃状态</div>
                                                 </div>
                                                 <div class="ml-2 flex space-x-1">
                                                     <button type="button" onclick="testDeviceCompatibility(${device.index}, '${device.name}', '${device.type}')" 
-                                                            class="px-2 py-1 text-xs bg-green-500 text-white rounded hover:bg-green-600" title="快速兼容性测试">
+                                                            class="px-2 py-1 text-xs bg-cl-secondary text-white rounded hover:bg-cl-secondary" title="快速兼容性测试">
                                                         检测
                                                     </button>
                                                     <button type="button" onclick="testDevice(${device.index}, '${device.name}', '${device.type}')" 
-                                                            class="px-2 py-1 text-xs bg-blue-500 text-white rounded hover:bg-blue-600" title="真实录制测试">
+                                                            class="px-2 py-1 text-xs bg-cl-primary text-white rounded hover:bg-cl-primary-hover" title="真实录制测试">
                                                         录制
                                                     </button>
                                                 </div>
                                             </label>
                                         </div>
                                     `).join('')
-                                    : '<p class="text-sm text-gray-500 italic">未找到麦克风设备</p>'
+                                    : '<p class="text-sm text-cl-text-2 italic">未找到麦克风设备</p>'
                                 }
                             </div>
                         </div>
                     </div>
                     
-                    <div class="flex justify-end space-x-3 p-6 pt-4 border-t bg-gray-50">
-                        <button onclick="closeDeviceSelector()" class="px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50">
+                    <div class="flex justify-end space-x-3 p-6 pt-4 border-t bg-cl-bg">
+                        <button onclick="closeDeviceSelector()" class="px-4 py-2 text-cl-text-2 border border-cl-border rounded hover:bg-cl-bg">
                             取消
                         </button>
-                        <button onclick="confirmDeviceSelection()" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600">
+                        <button onclick="confirmDeviceSelection()" class="px-4 py-2 bg-cl-primary text-white rounded hover:bg-cl-primary-hover">
                             确认选择
                         </button>
                     </div>
@@ -3649,32 +3615,32 @@ window.handleRenameKeydown = function(event, input) {
             <div id="test-recording-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
                 <div class="bg-white rounded-lg w-full max-w-md p-6 text-center">
                     <div class="mb-4">
-                        <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <span id="test-icon" class="material-icons-outlined text-3xl text-blue-600">science</span>
+                        <div class="w-16 h-16 bg-cl-primary-soft rounded-full flex items-center justify-center mx-auto mb-3">
+                            <span id="test-icon" class="material-icons-outlined text-3xl text-cl-primary">science</span>
                         </div>
-                        <h3 id="test-title" class="text-lg font-semibold text-gray-800 mb-2">录制测试中</h3>
-                        <p id="test-message" class="text-sm text-gray-600">请保持课堂声音打开</p>
+                        <h3 id="test-title" class="text-lg font-semibold text-cl-text mb-2">录制测试中</h3>
+                        <p id="test-message" class="text-sm text-cl-text-2">请保持课堂声音打开</p>
                     </div>
                     
                     <!-- 倒计时显示 -->
                     <div id="countdown-container" class="mb-4">
-                        <div class="text-4xl font-bold text-blue-600 mb-2">
+                        <div class="text-4xl font-bold text-cl-primary mb-2">
                             <span id="countdown-number">10</span>
                         </div>
-                        <div class="w-full bg-gray-200 rounded-full h-2">
-                            <div id="countdown-progress" class="bg-blue-600 h-2 rounded-full transition-all duration-1000" style="width: 100%"></div>
+                        <div class="w-full bg-cl-border rounded-full h-2">
+                            <div id="countdown-progress" class="bg-cl-primary-hover h-2 rounded-full transition-all duration-1000" style="width: 100%"></div>
                         </div>
                     </div>
                     
                     <!-- 转写结果显示 -->
-                    <div id="transcription-result" class="hidden mb-4 p-3 bg-gray-50 rounded-lg text-left">
-                        <h4 class="font-medium text-gray-800 mb-2">转写结果：</h4>
-                        <div id="transcription-text" class="text-sm text-gray-700 min-h-[60px] max-h-32 overflow-y-auto"></div>
+                    <div id="transcription-result" class="hidden mb-4 p-3 bg-cl-bg rounded-lg text-left">
+                        <h4 class="font-medium text-cl-text mb-2">转写结果：</h4>
+                        <div id="transcription-text" class="text-sm text-cl-text min-h-[60px] max-h-32 overflow-y-auto"></div>
                     </div>
                     
                     <!-- 按钮区域 -->
                     <div id="test-buttons" class="flex justify-center gap-3">
-                        <button id="cancel-test-btn" class="px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50" onclick="closeTestRecordingModal()">
+                        <button id="cancel-test-btn" class="px-4 py-2 text-cl-text-2 border border-cl-border rounded hover:bg-cl-bg" onclick="closeTestRecordingModal()">
                             取消
                         </button>
                     </div>
@@ -3737,22 +3703,22 @@ window.handleRenameKeydown = function(event, input) {
         if (systemAudioDiv) {
             systemAudioDiv.innerHTML = deviceData.systemAudioDevices && deviceData.systemAudioDevices.length > 0 
                 ? deviceData.systemAudioDevices.map(device => `
-                    <div class="border rounded p-2 hover:bg-gray-50">
+                    <div class="border rounded p-2 hover:bg-cl-bg">
                         <label class="flex items-center cursor-pointer">
                             <input type="radio" name="audio-device" value="${device.index}" data-name="${device.name}" data-type="${device.type}" class="mr-3">
                             <div class="flex-1">
                                 <div class="font-medium text-sm">${device.displayName}</div>
-                                <div class="text-xs text-gray-500">${device.description}</div>
-                                <div id="device-status-${device.index}" class="text-xs text-gray-400 mt-1">检测中...</div>
+                                <div class="text-xs text-cl-text-2">${device.description}</div>
+                                <div id="device-status-${device.index}" class="text-xs text-cl-text-3 mt-1">检测中...</div>
                             </div>
                             <button type="button" onclick="testDevice(${device.index}, '${device.name}', '${device.type}')" 
-                                    class="ml-2 px-2 py-1 text-xs bg-blue-500 text-white rounded hover:bg-blue-600">
+                                    class="ml-2 px-2 py-1 text-xs bg-cl-primary text-white rounded hover:bg-cl-primary-hover">
                                 测试
                             </button>
                         </label>
                     </div>
                 `).join('')
-                : `<div class="text-sm text-gray-500 italic p-3 bg-yellow-50 border border-yellow-200 rounded">
+                : `<div class="text-sm text-cl-text-2 italic p-3 bg-cl-warning/10 border border-cl-warning/30 rounded">
                     <p class="mb-2">⚠️ 未找到系统音频设备</p>
                     <p class="text-xs">要录制电脑播放的声音，请按以下步骤操作：</p>
                     <ol class="text-xs mt-1 ml-4 list-decimal">
@@ -3767,22 +3733,22 @@ window.handleRenameKeydown = function(event, input) {
         if (microphoneDiv) {
             microphoneDiv.innerHTML = deviceData.inputDevices && deviceData.inputDevices.length > 0 
                 ? deviceData.inputDevices.map(device => `
-                    <div class="border rounded p-2 hover:bg-gray-50">
+                    <div class="border rounded p-2 hover:bg-cl-bg">
                         <label class="flex items-center cursor-pointer">
                             <input type="radio" name="audio-device" value="${device.index}" data-name="${device.name}" data-type="${device.type}" class="mr-3">
                             <div class="flex-1">
                                 <div class="font-medium text-sm">${device.displayName}</div>
-                                <div class="text-xs text-gray-500">${device.description}</div>
-                                <div id="device-status-${device.index}" class="text-xs text-gray-400 mt-1">检测中...</div>
+                                <div class="text-xs text-cl-text-2">${device.description}</div>
+                                <div id="device-status-${device.index}" class="text-xs text-cl-text-3 mt-1">检测中...</div>
                             </div>
                             <button type="button" onclick="testDevice(${device.index}, '${device.name}', '${device.type}')" 
-                                    class="ml-2 px-2 py-1 text-xs bg-green-500 text-white rounded hover:bg-green-600">
+                                    class="ml-2 px-2 py-1 text-xs bg-cl-secondary text-white rounded hover:bg-cl-secondary">
                                 测试
                             </button>
                         </label>
                     </div>
                 `).join('')
-                : '<p class="text-sm text-gray-500 italic">未找到麦克风设备</p>';
+                : '<p class="text-sm text-cl-text-2 italic">未找到麦克风设备</p>';
         }
     }
     
@@ -3799,12 +3765,12 @@ window.handleRenameKeydown = function(event, input) {
                     const isActive = Math.random() > 0.7; // 30%概率显示为活跃
                     if (isActive) {
                         statusDiv.innerHTML = '🟢 检测到音频活动';
-                        statusDiv.className = 'text-xs text-green-600 mt-1 font-medium';
+                        statusDiv.className = 'text-xs text-cl-secondary mt-1 font-medium';
                         // 高亮显示活跃设备
-                        statusDiv.parentElement.parentElement.parentElement.classList.add('ring-2', 'ring-green-300', 'bg-green-50');
+                        statusDiv.parentElement.parentElement.parentElement.classList.add('ring-2', 'ring-cl-secondary', 'bg-cl-secondary-soft');
                     } else {
                         statusDiv.innerHTML = '⚪ 未检测到音频活动';
-                        statusDiv.className = 'text-xs text-gray-400 mt-1';
+                        statusDiv.className = 'text-xs text-cl-text-3 mt-1';
                     }
                 }, Math.random() * 2000 + 500); // 0.5-2.5秒随机延迟
             }
@@ -4015,7 +3981,7 @@ window.handleRenameKeydown = function(event, input) {
                     // 显示错误信息给用户
                     const fileTree = document.getElementById('file-tree');
                     if (fileTree) {
-                        fileTree.innerHTML = '<div class="text-center py-8 text-red-500">文件结构加载失败，请刷新页面重试</div>';
+                        fileTree.innerHTML = '<div class="text-center py-8 text-cl-danger">文件结构加载失败，请刷新页面重试</div>';
                     }
                 }
             }, 1000);
@@ -4168,7 +4134,7 @@ window.handleRenameKeydown = function(event, input) {
         
         if (loadingIndicator) loadingIndicator.style.display = 'none';
         if (fileTree) {
-            fileTree.innerHTML = `<div class="text-center py-8 text-red-500">${message}</div>`;
+            fileTree.innerHTML = `<div class="text-center py-8 text-cl-danger">${message}</div>`;
             fileTree.style.display = 'block';
         }
     }
@@ -4234,6 +4200,22 @@ window.handleRenameKeydown = function(event, input) {
     async function initializeJsTree(structure) {
         addDebugLog('🔥 initializeJsTree被调用');
         addDebugLog('📊 结构数据项目数: ' + (structure ? structure.length : 0));
+
+        // 空结构：直接渲染规范空态（图标+引导），不进入 jsTree 初始化
+        if (!structure || structure.length === 0) {
+            var ftEl = document.getElementById('file-tree');
+            var ldEl = document.getElementById('loading-indicator');
+            if (ldEl) ldEl.style.display = 'none';
+            if (ftEl) {
+                ftEl.style.display = 'block';
+                ftEl.innerHTML = '<div class="flex flex-col items-center justify-center gap-2 py-10 px-3 text-center">' +
+                    '<div class="w-12 h-12 rounded-full bg-cl-primary-soft flex items-center justify-center">' +
+                    '<svg class="w-6 h-6 text-cl-primary" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-folder-plus"/></svg></div>' +
+                    '<p class="text-xs text-cl-text-2 leading-relaxed">还没有学习文件<br>点上方图标新建文件夹或上传资料</p></div>';
+            }
+            addDebugLog('📂 文件结构为空，已渲染空态');
+            return;
+        }
         
         // 检查jQuery是否加载
         if (typeof $ === 'undefined') {
@@ -4554,8 +4536,8 @@ window.handleRenameKeydown = function(event, input) {
                         return;
                     }
                     
-                    // 应用选中样式：绿色
-                    $icon.css('color', '#10b981');
+                    // 应用选中样式：橙色（主色，与品牌一致）
+                    $icon.css('color', '#F97316');
                     
                     if (node.type === 'folder') {
                         // 文件夹显示为打开状态
@@ -4922,7 +4904,7 @@ window.handleRenameKeydown = function(event, input) {
         if (bar) return bar;
         bar = document.createElement('div');
         bar.id = 'import-status-bar';
-        bar.className = 'text-xs border-t border-gray-100 pt-2 mt-2 space-y-1';
+        bar.className = 'text-xs border-t border-cl-border pt-2 mt-2 space-y-1';
         bar.style.maxHeight = '8rem';
         bar.style.overflowY = 'auto';
         var tree = document.getElementById('file-tree');
@@ -4941,8 +4923,8 @@ window.handleRenameKeydown = function(event, input) {
         }
         var esc = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');
         row.innerHTML = '<span class="truncate">' + esc + '</span>' +
-            (isError || isDone ? '<button class="text-gray-400 hover:text-gray-600 ml-2" onclick="closeImportBar(\'' + key + '\')">✕</button>' : '');
-        row.className = 'flex justify-between items-center ' + (isError ? 'text-red-500' : (isDone ? 'text-green-600' : 'text-gray-500'));
+            (isError || isDone ? '<button class="text-cl-text-3 hover:text-cl-text ml-2" onclick="closeImportBar(\'' + key + '\')">✕</button>' : '');
+        row.className = 'flex justify-between items-center ' + (isError ? 'text-cl-danger' : (isDone ? 'text-cl-secondary' : 'text-cl-text-2'));
     }
 
     function closeImportBar(key) {
@@ -4958,7 +4940,7 @@ window.handleRenameKeydown = function(event, input) {
         if (!bar) return;
         Array.prototype.slice.call(bar.children).forEach(function (row) {
             var cn = row.className || '';
-            if (cn.indexOf('text-red-500') >= 0 || cn.indexOf('text-green-600') >= 0) row.remove();
+            if (cn.indexOf('text-cl-danger') >= 0 || cn.indexOf('text-cl-secondary') >= 0) row.remove();
         });
         if (!bar.children.length) bar.style.display = 'none';
     }
@@ -5115,7 +5097,7 @@ window.handleRenameKeydown = function(event, input) {
             '<textarea id="imp-url-input" rows="4" placeholder="https://mp.weixin.qq.com/s/…" style="width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:6px;padding:8px;font-size:12px;resize:vertical;"></textarea>' +
             '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">' +
             '<button id="imp-url-cancel" style="' + btnCss + '">取消</button>' +
-            '<button id="imp-url-ok" style="' + btnCss + 'background:#2563eb;color:#fff;border-color:#2563eb;">导入</button>' +
+            '<button id="imp-url-ok" style="' + btnCss + 'background:#F97316;color:#fff;border-color:#F97316;">导入</button>' +
             '</div></div>';
         document.body.appendChild(mask);
         mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
@@ -5229,7 +5211,7 @@ window.handleRenameKeydown = function(event, input) {
         }
         
         if (previewContent) {
-            previewContent.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin inline-block w-6 h-6 border-4 border-blue-500 border-t-transparent rounded-full mr-2"></div>正在加载文件内容...</div>';
+            previewContent.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin inline-block w-6 h-6 border-4 border-cl-primary border-t-transparent rounded-full mr-2"></div>正在加载文件内容...</div>';
         }
         
         // 调用后端获取文件内容
@@ -5243,7 +5225,7 @@ window.handleRenameKeydown = function(event, input) {
                 if (!content || content.trim() === '') {
                     debugError('文件内容为空或文件不存在');
                     if (previewContent) {
-                        previewContent.innerHTML = '<div class="text-center py-8 text-red-500">文件内容为空或文件不存在</div>';
+                        previewContent.innerHTML = '<div class="text-center py-8 text-cl-danger">文件内容为空或文件不存在</div>';
                     }
                     if (previewTitle) {
                         previewTitle.textContent = '加载失败';
@@ -5391,7 +5373,7 @@ window.handleRenameKeydown = function(event, input) {
                 } else {
                     debugError('文件内容为空或获取失败');
                     if (previewContent) {
-                        previewContent.innerHTML = '<div class="text-center py-8 text-red-500">文件内容获取失败</div>';
+                        previewContent.innerHTML = '<div class="text-center py-8 text-cl-danger">文件内容获取失败</div>';
                     }
                     if (previewTitle) {
                         previewTitle.textContent = '加载失败';
@@ -5401,7 +5383,7 @@ window.handleRenameKeydown = function(event, input) {
         } catch (error) {
             debugError('调用getNoteContent时发生错误: ' + error.message);
             if (previewContent) {
-                previewContent.innerHTML = '<div class="text-center py-8 text-red-500">文件加载异常: ' + error.message + '</div>';
+                previewContent.innerHTML = '<div class="text-center py-8 text-cl-danger">文件加载异常: ' + error.message + '</div>';
             }
         }
     }
@@ -5423,7 +5405,10 @@ window.handleRenameKeydown = function(event, input) {
         }
         
         if (!data || data.length === 0) {
-            fileTree.innerHTML = '<div class="text-center py-8 text-text-medium-brown">暂无文件</div>';
+            fileTree.innerHTML = '<div class="flex flex-col items-center justify-center gap-2 py-10 px-3 text-center">' +
+                '<div class="w-12 h-12 rounded-full bg-cl-primary-soft flex items-center justify-center">' +
+                '<svg class="w-6 h-6 text-cl-primary" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-folder-plus"/></svg></div>' +
+                '<p class="text-xs text-cl-text-2 leading-relaxed">还没有学习文件<br>点上方图标新建文件夹或上传资料</p></div>';
             return;
         }
         
@@ -5448,13 +5433,13 @@ window.handleRenameKeydown = function(event, input) {
         
         let html = `
             <li class="${itemClass}" data-path="${item.path}" data-type="${item.type}" data-name="${item.name}">
-                <div class="flex items-center py-1 px-2 hover:bg-gray-100 rounded cursor-pointer file-item-content" 
+                <div class="flex items-center py-1 px-2 hover:bg-cl-bg rounded cursor-pointer file-item-content" 
                      style="margin-left: ${indent}px"
                      draggable="true">
                     ${isFolder ? '<span class="material-icons-outlined text-sm mr-1 folder-toggle">chevron_right</span>' : '<span class="w-5"></span>'}
-                    <span class="material-icons-outlined text-sm mr-2 text-text-gray">${icon}</span>
-                    <span class="text-sm text-text-dark-brown flex-1 file-name" ondblclick="startInlineRename(this)">${item.name}</span>
-                    <input type="text" class="text-sm text-text-dark-brown flex-1 file-name-input hidden border border-blue-500 rounded px-1" 
+                    <span class="material-icons-outlined text-sm mr-2 text-cl-text-2">${icon}</span>
+                    <span class="text-sm text-cl-text flex-1 file-name" ondblclick="startInlineRename(this)">${item.name}</span>
+                    <input type="text" class="text-sm text-cl-text flex-1 file-name-input hidden border border-cl-primary rounded px-1" 
                            value="${item.name}" 
                            onblur="finishInlineRename(this)" 
                            onkeydown="handleRenameKeydown(event, this)">
@@ -5681,7 +5666,7 @@ window.handleRenameKeydown = function(event, input) {
     function renderSegGrid(b) {
         const grid = document.getElementById('pdf-seg-grid'); if (!grid) return;
         grid.innerHTML = '';
-        const color = { converted: 'border-emerald-200 bg-emerald-50 text-emerald-700', running: 'border-amber-200 bg-amber-50 text-amber-700', failed: 'border-red-200 bg-red-50 text-red-700', pending: 'border-cl-border bg-cl-bg text-cl-text-2' };
+        const color = { converted: 'border-cl-secondary/30 bg-cl-secondary-soft text-cl-secondary', running: 'border-cl-warning/30 bg-cl-warning/10 text-cl-warning', failed: 'border-cl-danger/30 bg-cl-danger-soft text-cl-danger', pending: 'border-cl-border bg-cl-bg text-cl-text-2' };
         const label = { converted: '已转', running: '转换中', failed: '失败', pending: '未转' };
         let done = 0; const total = (b.segments || []).length;
         (b.segments || []).forEach(s => {
@@ -5692,7 +5677,7 @@ window.handleRenameKeydown = function(event, input) {
             const head = document.createElement('div'); head.className = 'flex items-center justify-between';
             head.innerHTML = '<span class="font-medium">' + s.from + '-' + s.to + '</span><span>' + label[st] + '</span>';
             box.appendChild(head);
-            if (st === 'failed' && s.error) { const e = document.createElement('div'); e.className = 'text-[11px] text-red-500 truncate'; e.title = s.error; e.textContent = s.error; box.appendChild(e); }
+            if (st === 'failed' && s.error) { const e = document.createElement('div'); e.className = 'text-[11px] text-cl-danger truncate'; e.title = s.error; e.textContent = s.error; box.appendChild(e); }
             const jump = document.createElement('button'); jump.className = 'text-left text-[11px] text-cl-primary hover:underline'; jump.textContent = '跳到第 ' + s.from + ' 页'; jump.onclick = () => gotoViewerPage(s.from); box.appendChild(jump);
             if (st === 'converted') { const rb = document.createElement('button'); rb.className = 'text-left text-[11px] text-cl-text-2 hover:underline'; rb.textContent = '重转此段（覆盖）'; rb.onclick = () => askPdfConfirm('将强制重转第 ' + s.from + '-' + s.to + ' 页并覆盖已有内容，确认？', (ok) => { if (ok) doSegmentConvert([s.index], false, true); }); box.appendChild(rb); }
             if (selectable) {
@@ -5810,7 +5795,7 @@ window.handleRenameKeydown = function(event, input) {
                             });
                         }
                     } else {
-                        previewContent.innerHTML = '<div class="text-center py-8 text-gray-500">文件内容为空或加载失败</div>';
+                        previewContent.innerHTML = '<div class="text-center py-8 text-cl-text-2">文件内容为空或加载失败</div>';
                     }
                 }
                 
@@ -5883,7 +5868,7 @@ window.handleRenameKeydown = function(event, input) {
         } catch (error) {
             debugError(`加载文件内容时发生错误: ${error.message}`);
             if (previewContent) {
-                previewContent.innerHTML = '<div class="text-center py-8 text-red-500">加载文件失败</div>';
+                previewContent.innerHTML = '<div class="text-center py-8 text-cl-danger">加载文件失败</div>';
             }
         }
     }
@@ -5997,7 +5982,7 @@ window.handleRenameKeydown = function(event, input) {
         
         if (existingPoints.length === 0) {
             knowledgeContent.innerHTML = `
-                <div class="text-center py-8 text-gray-500">
+                <div class="text-center py-8 text-cl-text-2">
                     <span class="material-icons-outlined text-4xl mb-2">lightbulb_outline</span>
                     <p>该笔记暂无相关知识点</p>
                     <p class="text-sm mt-1">点击上方按钮提取知识点</p>
@@ -6011,7 +5996,7 @@ window.handleRenameKeydown = function(event, input) {
         // 显示已存在的知识点（带勾选框）
         existingPoints.forEach((point, index) => {
             html += `
-                <div class="knowledge-point-item existing-point bg-bg-light-green p-3 rounded-lg cursor-pointer hover:shadow-md transition-shadow"
+                <div class="knowledge-point-item existing-point bg-cl-secondary-soft p-3 rounded-lg cursor-pointer hover:shadow-md transition-shadow"
                      data-point-name="${escHtml(point.name)}" 
                      data-point-description="${escHtml(point.description)}"
                      data-point-type="existing"
@@ -6019,8 +6004,8 @@ window.handleRenameKeydown = function(event, input) {
                     <div class="flex items-start gap-2">
                         <input type="checkbox" class="point-check mt-1 h-4 w-4 accent-green-600 cursor-pointer" checked>
                         <div class="flex-1">
-                            <h3 class="font-semibold text-primary">${escHtml(point.name)}</h3>
-                            <p class="text-sm text-text-medium-brown mt-1">${escHtml(point.description)}</p>
+                            <h3 class="font-semibold text-cl-primary">${escHtml(point.name)}</h3>
+                            <p class="text-sm text-cl-text-2 mt-1">${escHtml(point.description)}</p>
                         </div>
                     </div>
                 </div>
@@ -6031,22 +6016,22 @@ window.handleRenameKeydown = function(event, input) {
         
         // 底部操作栏：手动添加 + 脑图样式 + 生成脑图
         html += `
-            <div class="mt-4 pt-3 border-t border-gray-200 space-y-2">
+            <div class="mt-4 pt-3 border-t border-cl-border space-y-2">
                 <button id="add-knowledge-btn-existing" class="w-full flex items-center justify-center py-2 px-3 
-                       border-2 border-dashed border-gray-300 rounded-lg 
-                       text-text-gray hover:border-primary hover:text-primary transition-colors">
+                       border-2 border-dashed border-cl-border rounded-lg 
+                       text-cl-text-2 hover:border-cl-primary hover:text-cl-primary transition-colors">
                     <span class="material-icons-outlined mr-1 text-sm">add</span>
                     <span class="text-sm">手动添加知识点</span>
                 </button>
                 <div class="flex items-center gap-2">
-                    <select id="mindmap-style-select" class="text-xs border border-gray-300 rounded-md px-2 py-2 bg-white focus:ring-1 focus:ring-indigo-400">
+                    <select id="mindmap-style-select" class="text-xs border border-cl-border rounded-md px-2 py-2 bg-white focus:ring-1 focus:ring-cl-primary">
                         <option value="mindmap">放射状</option>
                         <option value="graph_td">树形↓</option>
                         <option value="graph_lr">横向树→</option>
                     </select>
                     <button id="gen-mindmap-btn" class="flex-1 flex items-center justify-center py-2 px-3 
-                           bg-indigo-500 text-white rounded-lg 
-                           hover:bg-indigo-600 transition-colors"
+                           bg-cl-primary text-white rounded-lg 
+                           hover:bg-cl-primary-hover transition-colors"
                             title="为勾选的知识点生成脑图并追加到笔记结尾">
                         <span class="material-icons-outlined mr-1">account_tree</span>
                         <span>生成脑图</span>
@@ -6126,14 +6111,14 @@ window.handleRenameKeydown = function(event, input) {
                         // 自动加载该笔记相关的知识点
                         loadNoteKnowledgePoints(filePath);
                     } else {
-                        previewContent.innerHTML = '<div class="text-center py-8 text-gray-500">文件内容为空或加载失败</div>';
+                        previewContent.innerHTML = '<div class="text-center py-8 text-cl-text-2">文件内容为空或加载失败</div>';
                     }
                 }
             });
         } catch (error) {
             debugError(`重新加载预览内容时发生错误: ${error.message}`);
             if (previewContent) {
-                previewContent.innerHTML = '<div class="text-center py-8 text-red-500">重新加载失败</div>';
+                previewContent.innerHTML = '<div class="text-center py-8 text-cl-danger">重新加载失败</div>';
             }
         }
     }
@@ -6539,7 +6524,7 @@ window.handleRenameKeydown = function(event, input) {
     // 显示保存成功消息
     function showSaveSuccessMessage() {
         const message = document.createElement('div');
-        message.className = 'fixed top-16 right-4 bg-green-500 text-white px-4 py-2 rounded-lg shadow-lg z-50';
+        message.className = 'fixed top-16 right-4 bg-cl-secondary text-white px-4 py-2 rounded-lg shadow-lg z-50';
         message.innerHTML = `
             <div class="flex items-center">
                 <span class="material-icons-outlined text-sm mr-2">check_circle</span>
@@ -7176,9 +7161,9 @@ window.handleRenameKeydown = function(event, input) {
     function showFileOperationFeedback(message, type = 'info') {
         const feedbackDiv = document.createElement('div');
         feedbackDiv.className = `fixed top-16 right-4 px-4 py-2 rounded-lg shadow-lg z-50 ${
-            type === 'success' ? 'bg-green-500 text-white' :
-            type === 'error' ? 'bg-red-500 text-white' :
-            'bg-blue-500 text-white'
+            type === 'success' ? 'bg-cl-secondary text-white' :
+            type === 'error' ? 'bg-cl-danger text-white' :
+            'bg-cl-primary text-white'
         }`;
         feedbackDiv.textContent = message;
         
@@ -7303,14 +7288,14 @@ window.handleRenameKeydown = function(event, input) {
                 newElement.setAttribute('data-name', fileName);
                 newElement.setAttribute('data-type', 'folder');
                 newElement.innerHTML = `
-                    <div class="flex items-center py-1 px-2 hover:bg-gray-100 rounded cursor-pointer file-item-content" 
+                    <div class="flex items-center py-1 px-2 hover:bg-cl-bg rounded cursor-pointer file-item-content" 
                          style="margin-left: ${indent}px"
                          onclick="toggleFolder(this)" 
                          draggable="true">
                         <span class="material-icons-outlined text-sm mr-1 folder-toggle">chevron_right</span>
-                        <span class="material-icons-outlined text-sm mr-2 text-yellow-600">folder</span>
-                        <span class="text-sm text-text-dark-brown flex-1 file-name" ondblclick="startInlineRename(this)">${fileName}</span>
-                        <input type="text" class="text-sm text-text-dark-brown flex-1 file-name-input hidden border border-blue-500 rounded px-1" 
+                        <span class="material-icons-outlined text-sm mr-2 text-cl-warning">folder</span>
+                        <span class="text-sm text-cl-text flex-1 file-name" ondblclick="startInlineRename(this)">${fileName}</span>
+                        <input type="text" class="text-sm text-cl-text flex-1 file-name-input hidden border border-cl-primary rounded px-1" 
                                value="${fileName}" 
                                onblur="finishInlineRename(this)" 
                                onkeydown="handleRenameKeydown(event, this)">
@@ -7328,14 +7313,14 @@ window.handleRenameKeydown = function(event, input) {
                 newElement.setAttribute('data-name', fileName);
                 newElement.setAttribute('data-type', 'file');
                 newElement.innerHTML = `
-                    <div class="flex items-center py-1 px-2 hover:bg-gray-100 rounded cursor-pointer file-item-content" 
+                    <div class="flex items-center py-1 px-2 hover:bg-cl-bg rounded cursor-pointer file-item-content" 
                          style="margin-left: ${indent}px"
                          onclick="selectFile('${fullPath}')" 
                          draggable="true">
                         <span class="w-5"></span>
-                        <span class="material-icons-outlined text-sm mr-2 text-blue-600">description</span>
-                        <span class="text-sm text-text-dark-brown flex-1 file-name" ondblclick="startInlineRename(this)">${fileName}</span>
-                        <input type="text" class="text-sm text-text-dark-brown flex-1 file-name-input hidden border border-blue-500 rounded px-1" 
+                        <span class="material-icons-outlined text-sm mr-2 text-cl-primary">description</span>
+                        <span class="text-sm text-cl-text flex-1 file-name" ondblclick="startInlineRename(this)">${fileName}</span>
+                        <input type="text" class="text-sm text-cl-text flex-1 file-name-input hidden border border-cl-primary rounded px-1" 
                                value="${fileName}" 
                                onblur="finishInlineRename(this)" 
                                onkeydown="handleRenameKeydown(event, this)">
@@ -7409,7 +7394,7 @@ window.handleRenameKeydown = function(event, input) {
         // 显示验证开始提示
         const loadingDiv = document.createElement('div');
         loadingDiv.id = 'validation-loading';
-        loadingDiv.className = 'fixed top-16 right-4 bg-blue-500 text-white px-4 py-2 rounded-lg shadow-lg z-50';
+        loadingDiv.className = 'fixed top-16 right-4 bg-cl-primary text-white px-4 py-2 rounded-lg shadow-lg z-50';
         loadingDiv.innerHTML = `
             <div class="flex items-center">
                 <div class="animate-spin mr-2">
@@ -7435,15 +7420,15 @@ window.handleRenameKeydown = function(event, input) {
                 
                 // 显示验证结果
                 const resultDiv = document.createElement('div');
-                resultDiv.className = 'fixed top-16 right-4 bg-white border border-gray-300 rounded-lg shadow-lg z-50 max-w-md p-4';
+                resultDiv.className = 'fixed top-16 right-4 bg-white border border-cl-border rounded-lg shadow-lg z-50 max-w-md p-4';
                 resultDiv.innerHTML = `
                     <div class="flex justify-between items-start mb-2">
-                        <h3 class="font-semibold text-gray-800">后端功能验证结果</h3>
-                        <button onclick="this.parentElement.parentElement.remove()" class="text-gray-500 hover:text-gray-700">
+                        <h3 class="font-semibold text-cl-text">后端功能验证结果</h3>
+                        <button onclick="this.parentElement.parentElement.remove()" class="text-cl-text-2 hover:text-cl-text">
                             <span class="material-icons-outlined text-sm">close</span>
                         </button>
                     </div>
-                    <div class="text-sm text-gray-600 whitespace-pre-line max-h-64 overflow-y-auto">
+                    <div class="text-sm text-cl-text-2 whitespace-pre-line max-h-64 overflow-y-auto">
                         ${result}
                     </div>
                 `;
@@ -7717,9 +7702,9 @@ window.handleRenameKeydown = function(event, input) {
                 
                 // 添加分隔线和标题
                 html += `
-                    <div class="my-4 border-t border-gray-200"></div>
-                    <div class="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
-                        <div class="flex items-center text-green-800">
+                    <div class="my-4 border-t border-cl-border"></div>
+                    <div class="mb-4 p-3 bg-cl-secondary-soft border border-cl-border rounded-lg">
+                        <div class="flex items-center text-cl-secondary">
                             <span class="material-icons-outlined text-sm mr-2">check_circle</span>
                             <span class="font-medium">新提取 ${knowledgePoints.length} 个知识点</span>
                         </div>
@@ -7728,8 +7713,8 @@ window.handleRenameKeydown = function(event, input) {
             } else {
                 // 如果没有已存在的内容，显示提取成功信息
                 html = `
-                    <div class="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
-                        <div class="flex items-center text-green-800">
+                    <div class="mb-4 p-3 bg-cl-secondary-soft border border-cl-border rounded-lg">
+                        <div class="flex items-center text-cl-secondary">
                             <span class="material-icons-outlined text-sm mr-2">check_circle</span>
                             <span class="font-medium">成功提取 ${knowledgePoints.length} 个知识点</span>
                         </div>
@@ -7743,8 +7728,8 @@ window.handleRenameKeydown = function(event, input) {
             // 添加新提取的知识点（所有新提取的都使用灰色主题）
             knowledgePoints.forEach((point, index) => {
                 // 所有新提取的知识点都使用灰色主题
-                const bgClass = 'bg-bg-light-gray';
-                const titleClass = 'text-text-dark-brown';
+                const bgClass = 'bg-cl-bg';
+                const titleClass = 'text-cl-text';
                 
                 html += `
                     <div class="knowledge-point-item ${bgClass} p-3 rounded-lg cursor-pointer hover:shadow-md transition-shadow relative group flex items-start gap-2" 
@@ -7756,19 +7741,19 @@ window.handleRenameKeydown = function(event, input) {
                                data-index="${index}" title="勾选后将参与保存与脑图">
                         <div class="flex-1 min-w-0">
                             <h3 class="font-semibold ${titleClass}">${escHtml(point.name)}</h3>
-                            <p class="text-sm text-text-medium-brown mt-1">${escHtml(point.description)}</p>
+                            <p class="text-sm text-cl-text-2 mt-1">${escHtml(point.description)}</p>
                         </div>
                         
                         <!-- 悬停时显示的操作按钮 -->
                         <div class="knowledge-point-actions absolute -bottom-10 left-1/2 transform -translate-x-1/2 
-                                    bg-white border border-gray-200 rounded-lg shadow-lg px-2 py-1 
+                                    bg-white border border-cl-border rounded-lg shadow-lg px-2 py-1 
                                     opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-10 
                                     flex items-center space-x-2">
-                            <button class="edit-knowledge-btn p-1 text-text-gray hover:text-primary transition-colors" 
+                            <button class="edit-knowledge-btn p-1 text-cl-text-2 hover:text-cl-primary transition-colors" 
                                     title="编辑知识点" data-index="${index}">
                                 <span class="material-icons-outlined text-sm">edit</span>
                             </button>
-                            <button class="delete-knowledge-btn p-1 text-text-gray hover:text-danger transition-colors" 
+                            <button class="delete-knowledge-btn p-1 text-cl-text-2 hover:text-cl-danger transition-colors" 
                                     title="删除知识点" data-index="${index}">
                                 <span class="material-icons-outlined text-sm">delete</span>
                             </button>
@@ -7783,10 +7768,10 @@ window.handleRenameKeydown = function(event, input) {
                 </div>
                 
                 <!-- 手动添加知识点按钮 -->
-                <div class="mt-4 pt-4 border-t border-gray-200 space-y-3">
+                <div class="mt-4 pt-4 border-t border-cl-border space-y-3">
                     <button id="add-knowledge-btn" class="w-full flex items-center justify-center py-2 px-3 
-                                                           border-2 border-dashed border-gray-300 rounded-lg 
-                                                           text-text-gray hover:border-primary hover:text-primary 
+                                                           border-2 border-dashed border-cl-border rounded-lg 
+                                                           text-cl-text-2 hover:border-cl-primary hover:text-cl-primary 
                                                            transition-colors duration-200">
                         <span class="material-icons-outlined mr-2">add</span>
                         <span>手动添加知识点</span>
@@ -7795,19 +7780,19 @@ window.handleRenameKeydown = function(event, input) {
                     <!-- 保存知识点 + 脑图样式选择 + 生成脑图 -->
                     <div class="mt-3 flex items-center gap-2">
                         <button id="save-knowledge-btn" class="flex-1 flex items-center justify-center py-2 px-3 
-                                                               bg-primary text-white rounded-lg 
-                                                               hover:bg-green-600 transition-colors duration-200">
+                                                               bg-cl-primary text-white rounded-lg 
+                                                               hover:bg-cl-secondary transition-colors duration-200">
                             <span class="material-icons-outlined mr-1">save</span>
                             <span>保存</span>
                         </button>
-                        <select id="mindmap-style-select" class="text-xs border border-gray-300 rounded-md px-2 py-2 bg-white focus:ring-1 focus:ring-indigo-400">
+                        <select id="mindmap-style-select" class="text-xs border border-cl-border rounded-md px-2 py-2 bg-white focus:ring-1 focus:ring-cl-primary">
                             <option value="mindmap">放射状</option>
                             <option value="graph_td">树形↓</option>
                             <option value="graph_lr">横向树→</option>
                         </select>
                         <button id="gen-mindmap-btn" class="flex-1 flex items-center justify-center py-2 px-3 
-                                                               bg-indigo-500 text-white rounded-lg 
-                                                               hover:bg-indigo-600 transition-colors duration-200"
+                                                               bg-cl-primary text-white rounded-lg 
+                                                               hover:bg-cl-primary-hover transition-colors duration-200"
                                 title="为勾选的知识点生成脑图并追加到笔记结尾">
                             <span class="material-icons-outlined mr-1">account_tree</span>
                             <span>生成脑图</span>
@@ -7822,10 +7807,10 @@ window.handleRenameKeydown = function(event, input) {
                 // 三期：顶部 Select all 条（仅首建；追加批次时已存在则保留在最前）
                 if (!document.getElementById('point-select-bar')) {
                     contentDiv.insertAdjacentHTML('afterbegin', `
-                        <div id="point-select-bar" class="mb-3 flex items-center gap-2 text-sm text-text-dark-brown">
+                        <div id="point-select-bar" class="mb-3 flex items-center gap-2 text-sm text-cl-text">
                             <input type="checkbox" id="point-select-all" class="h-4 w-4 accent-green-600 cursor-pointer" checked>
                             <label for="point-select-all" class="cursor-pointer font-medium select-none">Select all</label>
-                            <span id="point-selected-count" class="text-xs text-text-gray ml-1"></span>
+                            <span id="point-selected-count" class="text-xs text-cl-text-2 ml-1"></span>
                         </div>
                     `);
                 }
@@ -8320,17 +8305,17 @@ window.handleRenameKeydown = function(event, input) {
         modal.innerHTML = `
             <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
                 <div class="flex items-center mb-4">
-                    <span class="material-icons-outlined text-danger mr-3">warning</span>
-                    <h3 class="text-lg font-semibold text-text-dark-brown">确认删除</h3>
+                    <span class="material-icons-outlined text-cl-danger mr-3">warning</span>
+                    <h3 class="text-lg font-semibold text-cl-text">确认删除</h3>
                 </div>
-                <p class="text-text-medium-brown mb-6">
+                <p class="text-cl-text-2 mb-6">
                     确定要删除知识点 "<strong>${pointName}</strong>" 吗？此操作无法撤销。
                 </p>
                 <div class="flex justify-end space-x-3">
-                    <button class="cancel-btn px-4 py-2 text-text-gray border border-gray-300 rounded-lg hover:bg-gray-50">
+                    <button class="cancel-btn px-4 py-2 text-cl-text-2 border border-cl-border rounded-lg hover:bg-cl-bg">
                         取消
                     </button>
-                    <button class="confirm-btn px-4 py-2 bg-danger text-white rounded-lg hover:bg-red-600">
+                    <button class="confirm-btn px-4 py-2 bg-cl-danger text-white rounded-lg hover:bg-cl-danger">
                         删除
                     </button>
                 </div>
@@ -8366,24 +8351,24 @@ window.handleRenameKeydown = function(event, input) {
         modal.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50';
         modal.innerHTML = `
             <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
-                <h3 class="text-lg font-semibold text-text-dark-brown mb-4">${title}</h3>
+                <h3 class="text-lg font-semibold text-cl-text mb-4">${title}</h3>
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-sm font-medium text-text-dark-brown mb-2">知识点名称</label>
-                        <input type="text" class="knowledge-name-input w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" 
+                        <label class="block text-sm font-medium text-cl-text mb-2">知识点名称</label>
+                        <input type="text" class="knowledge-name-input w-full px-3 py-2 border border-cl-border rounded-lg focus:ring-2 focus:ring-cl-primary focus:border-transparent" 
                                placeholder="请输入知识点名称" value="${nameValue}">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-text-dark-brown mb-2">知识点描述</label>
-                        <textarea class="knowledge-desc-input w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" 
+                        <label class="block text-sm font-medium text-cl-text mb-2">知识点描述</label>
+                        <textarea class="knowledge-desc-input w-full px-3 py-2 border border-cl-border rounded-lg focus:ring-2 focus:ring-cl-primary focus:border-transparent" 
                                   rows="3" placeholder="请输入知识点描述">${descriptionValue}</textarea>
                     </div>
                 </div>
                 <div class="flex justify-end space-x-3 mt-6">
-                    <button class="cancel-btn px-4 py-2 text-text-gray border border-gray-300 rounded-lg hover:bg-gray-50">
+                    <button class="cancel-btn px-4 py-2 text-cl-text-2 border border-cl-border rounded-lg hover:bg-cl-bg">
                         取消
                     </button>
-                    <button class="confirm-btn px-4 py-2 bg-primary text-white rounded-lg hover:bg-green-600">
+                    <button class="confirm-btn px-4 py-2 bg-cl-primary text-white rounded-lg hover:bg-cl-secondary">
                         ${confirmText}
                     </button>
                 </div>
@@ -8446,27 +8431,27 @@ window.handleRenameKeydown = function(event, input) {
         
         // 创建新知识点HTML
         const newPointHtml = `
-            <div class="knowledge-point-item bg-bg-light-gray p-3 rounded-lg cursor-pointer hover:shadow-md transition-shadow relative group flex items-start gap-2" 
+            <div class="knowledge-point-item bg-cl-bg p-3 rounded-lg cursor-pointer hover:shadow-md transition-shadow relative group flex items-start gap-2" 
                  data-point-name="${escHtml(name)}" 
                  data-point-description="${escHtml(description)}"
                  data-point-index="${newIndex}">
                 <input type="checkbox" class="point-check mt-1 h-4 w-4 shrink-0 accent-green-600 cursor-pointer" checked
                        data-index="${newIndex}" title="勾选后将参与保存与脑图">
                 <div class="flex-1 min-w-0">
-                    <h3 class="font-semibold text-text-dark-brown">${escHtml(name)}</h3>
-                    <p class="text-sm text-text-medium-brown mt-1">${escHtml(description)}</p>
+                    <h3 class="font-semibold text-cl-text">${escHtml(name)}</h3>
+                    <p class="text-sm text-cl-text-2 mt-1">${escHtml(description)}</p>
                 </div>
                 
                 <!-- 悬停时显示的操作按钮 -->
                 <div class="knowledge-point-actions absolute -bottom-10 left-1/2 transform -translate-x-1/2 
-                            bg-white border border-gray-200 rounded-lg shadow-lg px-2 py-1 
+                            bg-white border border-cl-border rounded-lg shadow-lg px-2 py-1 
                             opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-10 
                             flex items-center space-x-2">
-                    <button class="edit-knowledge-btn p-1 text-text-gray hover:text-primary transition-colors" 
+                    <button class="edit-knowledge-btn p-1 text-cl-text-2 hover:text-cl-primary transition-colors" 
                             title="编辑知识点" data-index="${newIndex}">
                         <span class="material-icons-outlined text-sm">edit</span>
                     </button>
-                    <button class="delete-knowledge-btn p-1 text-text-gray hover:text-danger transition-colors" 
+                    <button class="delete-knowledge-btn p-1 text-cl-text-2 hover:text-cl-danger transition-colors" 
                             title="删除知识点" data-index="${newIndex}">
                         <span class="material-icons-outlined text-sm">delete</span>
                     </button>
@@ -8617,21 +8602,21 @@ window.handleRenameKeydown = function(event, input) {
         panel.innerHTML = `
             <div class="bg-white rounded-lg w-11/12 h-5/6 max-w-7xl flex flex-col">
                 <!-- 头部 -->
-                <div class="flex items-center justify-between p-4 border-b border-gray-200">
-                    <h2 class="text-xl font-semibold text-text-dark-brown">知识点管理</h2>
-                    <button class="close-panel-btn text-text-gray hover:text-text-dark-brown">
+                <div class="flex items-center justify-between p-4 border-b border-cl-border">
+                    <h2 class="text-xl font-semibold text-cl-text">知识点管理</h2>
+                    <button class="close-panel-btn text-cl-text-2 hover:text-cl-text">
                         <span class="material-icons-outlined">close</span>
                     </button>
                 </div>
                 
                 <!-- 科目选择 -->
-                <div class="p-4 border-b border-gray-200">
-                    <label class="block text-sm font-medium text-text-dark-brown mb-2">选择科目</label>
+                <div class="p-4 border-b border-cl-border">
+                    <label class="block text-sm font-medium text-cl-text mb-2">选择科目</label>
                     <div class="flex space-x-2">
-                        <select id="subject-select" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent">
+                        <select id="subject-select" class="flex-1 px-3 py-2 border border-cl-border rounded-lg focus:ring-2 focus:ring-cl-primary focus:border-transparent">
                             <option value="">请选择科目</option>
                         </select>
-                        <button id="add-subject-btn" class="px-3 py-2 bg-primary text-white rounded-lg hover:bg-green-600 transition-colors">
+                        <button id="add-subject-btn" class="px-3 py-2 bg-cl-primary text-white rounded-lg hover:bg-cl-secondary transition-colors">
                             <span class="material-icons-outlined text-sm">add</span>
                         </button>
                     </div>
@@ -8641,17 +8626,17 @@ window.handleRenameKeydown = function(event, input) {
                 <div class="flex-1 flex p-4 space-x-4 overflow-hidden">
                     <!-- 左侧：当前笔记知识点 -->
                     <div class="w-1/3 flex flex-col">
-                        <h3 class="text-lg font-semibold text-text-dark-brown mb-3">当前笔记知识点</h3>
-                        <div class="border border-gray-200 rounded-lg p-3 bg-gray-50 flex flex-col" id="current-knowledge-list" style="height: 480px; overflow-y: scroll; max-height: 480px;">
+                        <h3 class="text-lg font-semibold text-cl-text mb-3">当前笔记知识点</h3>
+                        <div class="border border-cl-border rounded-lg p-3 bg-cl-bg flex flex-col" id="current-knowledge-list" style="height: 480px; overflow-y: scroll; max-height: 480px;">
                             <!-- 当前知识点列表 -->
                         </div>
                     </div>
                     
                     <!-- 中间：相似知识点匹配 -->
                     <div class="w-1/3 flex flex-col">
-                        <h3 class="text-lg font-semibold text-text-dark-brown mb-3">相似知识点匹配</h3>
-                        <div class="border border-gray-200 rounded-lg p-3 bg-gray-50 flex flex-col" id="similar-knowledge-list" style="height: 480px; overflow-y: scroll; max-height: 480px;">
-                            <div class="text-center text-text-gray py-8">
+                        <h3 class="text-lg font-semibold text-cl-text mb-3">相似知识点匹配</h3>
+                        <div class="border border-cl-border rounded-lg p-3 bg-cl-bg flex flex-col" id="similar-knowledge-list" style="height: 480px; overflow-y: scroll; max-height: 480px;">
+                            <div class="text-center text-cl-text-2 py-8">
                                 <span class="material-icons-outlined text-4xl mb-2">search</span>
                                 <p>请选择左侧知识点查看相似匹配</p>
                             </div>
@@ -8660,20 +8645,20 @@ window.handleRenameKeydown = function(event, input) {
                     
                     <!-- 操作区域 -->
                     <div class="w-1/3 flex flex-col">
-                        <h3 class="text-lg font-semibold text-text-dark-brown mb-3">操作</h3>
-                        <div class="border border-gray-200 rounded-lg p-3 bg-gray-50 flex flex-col" style="height: 480px;">
+                        <h3 class="text-lg font-semibold text-cl-text mb-3">操作</h3>
+                        <div class="border border-cl-border rounded-lg p-3 bg-cl-bg flex flex-col" style="height: 480px;">
                             <div class="space-y-3" id="action-buttons">
-                                <button id="merge-knowledge-btn" class="w-full py-2 px-4 bg-warning text-white rounded-lg hover:bg-yellow-600 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                                <button id="merge-knowledge-btn" class="w-full py-2 px-4 bg-cl-warning text-white rounded-lg hover:bg-cl-warning disabled:opacity-50 disabled:cursor-not-allowed" disabled>
                                     <span class="material-icons-outlined mr-2">merge</span>
                                     合并知识点
                                 </button>
-                                <button id="create-new-knowledge-btn" class="w-full py-2 px-4 bg-primary text-white rounded-lg hover:bg-green-600 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                                <button id="create-new-knowledge-btn" class="w-full py-2 px-4 bg-cl-primary text-white rounded-lg hover:bg-cl-secondary disabled:opacity-50 disabled:cursor-not-allowed" disabled>
                                     <span class="material-icons-outlined mr-2">add_circle</span>
                                     新增知识点
                                 </button>
                             </div>
                             <!-- 操作说明区域 -->
-                            <div class="mt-4 p-3 bg-blue-50 rounded-lg text-sm text-blue-700 flex-1">
+                            <div class="mt-4 p-3 bg-cl-primary-soft rounded-lg text-sm text-cl-primary flex-1">
                                 <h4 class="font-semibold mb-2">操作说明：</h4>
                                 <ul class="space-y-1 text-xs">
                                     <li>• 点击左侧知识点查看相似匹配</li>
@@ -8682,8 +8667,8 @@ window.handleRenameKeydown = function(event, input) {
                                     <li>• 选中后点标题/描述可直接编辑，编辑完自动保存</li>
                                     <li>• 合并后的知识点将自动保存</li>
                                 </ul>
-                                <div class="mt-3 pt-3 border-t border-blue-200">
-                                    <p class="text-xs text-blue-600">💡 提示：充分利用现有知识点可以提高学习效率</p>
+                                <div class="mt-3 pt-3 border-t border-cl-border">
+                                    <p class="text-xs text-cl-primary">💡 提示：充分利用现有知识点可以提高学习效率</p>
                                 </div>
                             </div>
                         </div>
@@ -8691,27 +8676,27 @@ window.handleRenameKeydown = function(event, input) {
                 </div>
                 
                 <!-- 底部：科目知识点列表 -->
-                <div class="border-t border-gray-200 p-4">
-                    <div class="flex items-center justify-between cursor-pointer hover:bg-gray-50 rounded-lg p-2 -m-2 mb-1" id="subject-knowledge-header" onclick="toggleSubjectKnowledgeList()">
-                        <h3 class="text-lg font-semibold text-text-dark-brown">科目知识点库</h3>
-                        <div class="flex items-center text-text-gray">
+                <div class="border-t border-cl-border p-4">
+                    <div class="flex items-center justify-between cursor-pointer hover:bg-cl-bg rounded-lg p-2 -m-2 mb-1" id="subject-knowledge-header" onclick="toggleSubjectKnowledgeList()">
+                        <h3 class="text-lg font-semibold text-cl-text">科目知识点库</h3>
+                        <div class="flex items-center text-cl-text-2">
                             <span class="text-sm mr-2">点击展开/收起</span>
                             <span class="material-icons-outlined transition-transform duration-200" id="subject-knowledge-toggle-icon">expand_more</span>
                         </div>
                     </div>
-                    <div class="bg-gray-50 rounded-lg p-3 hidden" id="subject-knowledge-list" style="height: 150px; overflow-y: scroll; max-height: 150px;">
-                        <div class="text-center text-text-gray py-4">
+                    <div class="bg-cl-bg rounded-lg p-3 hidden" id="subject-knowledge-list" style="height: 150px; overflow-y: scroll; max-height: 150px;">
+                        <div class="text-center text-cl-text-2 py-4">
                             <p>请先选择科目</p>
                         </div>
                     </div>
                 </div>
                 
                 <!-- 底部按钮 -->
-                <div class="flex justify-end space-x-3 p-4 border-t border-gray-200">
-                    <button class="cancel-btn px-4 py-2 text-text-gray border border-gray-300 rounded-lg hover:bg-gray-50">
+                <div class="flex justify-end space-x-3 p-4 border-t border-cl-border">
+                    <button class="cancel-btn px-4 py-2 text-cl-text-2 border border-cl-border rounded-lg hover:bg-cl-bg">
                         取消
                     </button>
-                    <button class="finish-btn px-4 py-2 bg-primary text-white rounded-lg hover:bg-green-600">
+                    <button class="finish-btn px-4 py-2 bg-cl-primary text-white rounded-lg hover:bg-cl-secondary">
                         完成
                     </button>
                 </div>
@@ -8748,7 +8733,7 @@ window.handleRenameKeydown = function(event, input) {
         
         if (knowledgePoints.length === 0) {
             listContainer.innerHTML = `
-                <div class="text-center text-text-gray py-8">
+                <div class="text-center text-cl-text-2 py-8">
                     <span class="material-icons-outlined text-4xl mb-2">lightbulb_outline</span>
                     <p>没有提取到知识点</p>
                 </div>
@@ -8759,17 +8744,17 @@ window.handleRenameKeydown = function(event, input) {
         let html = '';
         knowledgePoints.forEach((point, index) => {
             const processedClass = point.processed ? 'opacity-50' : '';
-            const processedIcon = point.processed ? '<span class="material-icons-outlined text-green-600 ml-2">check_circle</span>' : '';
+            const processedIcon = point.processed ? '<span class="material-icons-outlined text-cl-secondary ml-2">check_circle</span>' : '';
             
             addToDebugPanel('INFO', `渲染知识点 ${index + 1}: ${point.name}`);
             
             html += `
-                <div class="current-knowledge-item p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 ${processedClass}" 
+                <div class="current-knowledge-item p-3 border border-cl-border rounded-lg cursor-pointer hover:bg-cl-bg ${processedClass}" 
                      data-point-id="${point.id}" data-processed="${point.processed}">
                     <div class="flex items-center justify-between">
                         <div class="flex-1">
-                            <h4 class="font-semibold text-text-dark-brown">${escHtml(point.name)}</h4>
-                            <p class="text-sm text-text-medium-brown mt-1">${escHtml(point.description)}</p>
+                            <h4 class="font-semibold text-cl-text">${escHtml(point.name)}</h4>
+                            <p class="text-sm text-cl-text-2 mt-1">${escHtml(point.description)}</p>
                         </div>
                         ${processedIcon}
                     </div>
@@ -8814,7 +8799,7 @@ window.handleRenameKeydown = function(event, input) {
                     const subjectKnowledgeList = document.getElementById('subject-knowledge-list');
                     if (subjectKnowledgeList) {
                         subjectKnowledgeList.innerHTML = `
-                            <div class="text-center text-text-gray py-4">
+                            <div class="text-center text-cl-text-2 py-4">
                                 <p>请先选择科目</p>
                             </div>
                         `;
@@ -8825,7 +8810,7 @@ window.handleRenameKeydown = function(event, input) {
                 const similarKnowledgeList = document.getElementById('similar-knowledge-list');
                 if (similarKnowledgeList) {
                     similarKnowledgeList.innerHTML = `
-                        <div class="text-center text-text-gray py-8">
+                        <div class="text-center text-cl-text-2 py-8">
                             <span class="material-icons-outlined text-4xl mb-2">search</span>
                             <p>请选择左侧知识点查看相似匹配</p>
                         </div>
@@ -8854,11 +8839,11 @@ window.handleRenameKeydown = function(event, input) {
                 
                 // 清除其他选中状态
                 currentKnowledgeList.querySelectorAll('.current-knowledge-item').forEach(el => {
-                    el.classList.remove('ring-2', 'ring-primary');
+                    el.classList.remove('ring-2', 'ring-cl-primary');
                 });
                 
                 // 设置当前选中
-                item.classList.add('ring-2', 'ring-primary');
+                item.classList.add('ring-2', 'ring-cl-primary');
                 
                 const pointId = parseInt(item.dataset.pointId);
                 const point = knowledgePoints[pointId];
@@ -8956,7 +8941,7 @@ window.handleRenameKeydown = function(event, input) {
         
         if (knowledgePoints.length === 0) {
             listContainer.innerHTML = `
-                <div class="text-center text-text-gray py-4">
+                <div class="text-center text-cl-text-2 py-4">
                     <span class="material-icons-outlined text-2xl mb-2">folder_open</span>
                     <p>该科目暂无知识点</p>
                 </div>
@@ -8970,14 +8955,14 @@ window.handleRenameKeydown = function(event, input) {
             addToDebugPanel('INFO', `渲染科目知识点 ${index + 1}: ${point.name}`);
             
             html += `
-                <div class="subject-knowledge-item p-2 border border-gray-200 rounded bg-white hover:bg-gray-50" 
+                <div class="subject-knowledge-item p-2 border border-cl-border rounded bg-white hover:bg-cl-bg" 
                      data-knowledge-id="${point.id}">
                     <div class="flex items-center justify-between">
                         <div class="flex-1">
-                            <h5 class="font-medium text-text-dark-brown text-sm">${escHtml(point.name)}</h5>
-                            <p class="text-xs text-text-medium-brown mt-1">${escHtml(point.description)}</p>
+                            <h5 class="font-medium text-cl-text text-sm">${escHtml(point.name)}</h5>
+                            <p class="text-xs text-cl-text-2 mt-1">${escHtml(point.description)}</p>
                         </div>
-                        <div class="text-xs text-text-gray">
+                        <div class="text-xs text-cl-text-2">
                             来源: ${point.sources ? point.sources.length : 0} 篇笔记
                         </div>
                     </div>
@@ -9039,8 +9024,8 @@ window.handleRenameKeydown = function(event, input) {
             if (createBtn) createBtn.disabled = true;
             return;
         }
-        const selCur = document.querySelector('.current-knowledge-item.ring-primary');
-        const selSim = document.querySelector('.similar-knowledge-item.ring-blue-500');
+        const selCur = document.querySelector('.current-knowledge-item.ring-cl-primary');
+        const selSim = document.querySelector('.similar-knowledge-item.ring-cl-primary');
         if (mergeBtn) mergeBtn.disabled = !(selCur && selSim);
         if (createBtn) createBtn.disabled = !(selCur && !selSim);
     }
@@ -9051,8 +9036,8 @@ window.handleRenameKeydown = function(event, input) {
         if (!listContainer) return;
         
         listContainer.innerHTML = `
-            <div class="text-center text-text-gray py-8">
-                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-2"></div>
+            <div class="text-center text-cl-text-2 py-8">
+                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-cl-primary mx-auto mb-2"></div>
                 <p>正在匹配相似知识点...</p>
             </div>
         `;
@@ -9066,7 +9051,7 @@ window.handleRenameKeydown = function(event, input) {
         if (!listContainer) return;
         
         listContainer.innerHTML = `
-            <div class="text-center text-red-600 py-8">
+            <div class="text-center text-cl-danger py-8">
                 <span class="material-icons-outlined text-4xl mb-2">error_outline</span>
                 <p>${message}</p>
             </div>
@@ -9081,7 +9066,7 @@ window.handleRenameKeydown = function(event, input) {
         
         if (similarPoints.length === 0) {
             listContainer.innerHTML = `
-                <div class="text-center text-text-gray py-8">
+                <div class="text-center text-cl-text-2 py-8">
                     <span class="material-icons-outlined text-4xl mb-2">search_off</span>
                     <p>未找到相似知识点</p>
                 </div>
@@ -9094,23 +9079,23 @@ window.handleRenameKeydown = function(event, input) {
         let html = '<div class="space-y-2">';
         similarPoints.forEach((point, index) => {
             const similarityPercent = Math.round(point.similarity * 100);
-            const similarityColor = similarityPercent >= 80 ? 'text-green-600' : 
-                                   similarityPercent >= 60 ? 'text-yellow-600' : 'text-red-600';
+            const similarityColor = similarityPercent >= 80 ? 'text-cl-secondary' : 
+                                   similarityPercent >= 60 ? 'text-cl-warning' : 'text-cl-danger';
             
             html += `
-                <div class="similar-knowledge-item p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 hover:ring-2 hover:ring-blue-300" 
+                <div class="similar-knowledge-item p-3 border border-cl-border rounded-lg cursor-pointer hover:bg-cl-bg hover:ring-2 hover:ring-cl-primary/40" 
                      data-knowledge-id="${point.id}" data-similarity="${point.similarity}" data-name="${escHtml(point.name)}" data-desc="${escHtml(point.description)}">
                     <div class="flex items-start justify-between">
                         <div class="flex-1">
-                            <h4 class="font-semibold text-text-dark-brown" data-edit-field="name">${escHtml(point.name)}</h4>
-                            <p class="text-sm text-text-medium-brown mt-1" data-edit-field="desc">${point.description ? escHtml(point.description) : '（点击添加描述）'}</p>
-                            <div class="flex items-center mt-2 text-xs text-text-gray">
+                            <h4 class="font-semibold text-cl-text" data-edit-field="name">${escHtml(point.name)}</h4>
+                            <p class="text-sm text-cl-text-2 mt-1" data-edit-field="desc">${point.description ? escHtml(point.description) : '（点击添加描述）'}</p>
+                            <div class="flex items-center mt-2 text-xs text-cl-text-2">
                                 <span>来源: ${point.sources ? point.sources.length : 0} 篇笔记</span>
                             </div>
                         </div>
                         <div class="ml-3 text-right">
                             <div class="${similarityColor} font-semibold text-sm">${similarityPercent}%</div>
-                            <div class="text-xs text-text-gray">相似度</div>
+                            <div class="text-xs text-cl-text-2">相似度</div>
                         </div>
                     </div>
                 </div>
@@ -9135,7 +9120,7 @@ window.handleRenameKeydown = function(event, input) {
                 if (item.classList.contains('kp-editing')) return;
                 
                 const fieldEl = e.target.closest('[data-edit-field]');
-                if (fieldEl && this.classList.contains('ring-blue-500')) {
+                if (fieldEl && this.classList.contains('ring-cl-primary')) {
                     startSimilarPointEdit(this, fieldEl);
                     return;
                 }
@@ -9143,14 +9128,14 @@ window.handleRenameKeydown = function(event, input) {
                 // 设置当前选中（清其他选中状态与编辑提示）
                 similarItems.forEach(el => {
                     if (el === this) return;
-                    el.classList.remove('ring-2', 'ring-blue-500', 'bg-blue-50');
+                    el.classList.remove('ring-2', 'ring-cl-primary', 'bg-cl-primary-soft');
                     const oldHint = el.querySelector('.kp-edit-hint');
                     if (oldHint) oldHint.remove();
                 });
-                this.classList.add('ring-2', 'ring-blue-500', 'bg-blue-50');
+                this.classList.add('ring-2', 'ring-cl-primary', 'bg-cl-primary-soft');
                 if (!this.querySelector('.kp-edit-hint')) {
                     this.insertAdjacentHTML('beforeend',
-                        '<div class="kp-edit-hint text-xs text-blue-500 mt-2">点击标题/描述可编辑，编辑完自动保存</div>');
+                        '<div class="kp-edit-hint text-xs text-cl-primary mt-2">点击标题/描述可编辑，编辑完自动保存</div>');
                 }
                 
                 // 按钮交统一状态机（左右都选中 → 合并可点、新增禁用）
@@ -9167,7 +9152,7 @@ window.handleRenameKeydown = function(event, input) {
         const pid = itemEl.dataset.knowledgeId;
         
         const input = document.createElement(isName ? 'input' : 'textarea');
-        input.className = 'w-full border border-blue-300 rounded px-2 py-1 text-sm bg-white';
+        input.className = 'w-full border border-cl-primary rounded px-2 py-1 text-sm bg-white';
         if (!isName) { input.rows = 3; }
         input.maxLength = isName ? 200 : 5000;  // 与后端 POINT_NAME_MAX_LEN/DESC_MAX_LEN 对齐，超长前端即拦截
         input.value = original;
@@ -9240,14 +9225,14 @@ window.handleRenameKeydown = function(event, input) {
         addToDebugPanel('INFO', '开始合并知识点');
         
         // 获取选中的当前知识点
-        const selectedCurrentItem = document.querySelector('.current-knowledge-item.ring-primary');
+        const selectedCurrentItem = document.querySelector('.current-knowledge-item.ring-cl-primary');
         if (!selectedCurrentItem) {
             alert('请先选择要合并的当前知识点');
             return;
         }
         
         // 获取选中的相似知识点
-        const selectedSimilarItem = document.querySelector('.similar-knowledge-item.ring-blue-500');
+        const selectedSimilarItem = document.querySelector('.similar-knowledge-item.ring-cl-primary');
         if (!selectedSimilarItem) {
             alert('请先选择要合并到的相似知识点');
             return;
@@ -9286,15 +9271,15 @@ window.handleRenameKeydown = function(event, input) {
                         selectedCurrentItem.dataset.processed = 'true';
                         selectedCurrentItem.classList.add('opacity-50');
                         selectedCurrentItem.querySelector('.flex').insertAdjacentHTML('beforeend', 
-                            '<span class="material-icons-outlined text-green-600 ml-2">check_circle</span>');
+                            '<span class="material-icons-outlined text-cl-secondary ml-2">check_circle</span>');
                         
                         // 清除选中状态
-                        selectedCurrentItem.classList.remove('ring-2', 'ring-primary');
-                        selectedSimilarItem.classList.remove('ring-2', 'ring-blue-500', 'bg-blue-50');
+                        selectedCurrentItem.classList.remove('ring-2', 'ring-cl-primary');
+                        selectedSimilarItem.classList.remove('ring-2', 'ring-cl-primary', 'bg-cl-primary-soft');
                         
                         // 清空相似知识点列表
                         document.getElementById('similar-knowledge-list').innerHTML = `
-                            <div class="text-center text-text-gray py-8">
+                            <div class="text-center text-cl-text-2 py-8">
                                 <span class="material-icons-outlined text-4xl mb-2">search</span>
                                 <p>请选择左侧知识点查看相似匹配</p>
                             </div>
@@ -9328,7 +9313,7 @@ window.handleRenameKeydown = function(event, input) {
         addToDebugPanel('INFO', '创建新知识点');
         
         // 获取选中的当前知识点
-        const selectedCurrentItem = document.querySelector('.current-knowledge-item.ring-primary');
+        const selectedCurrentItem = document.querySelector('.current-knowledge-item.ring-cl-primary');
         if (!selectedCurrentItem) {
             alert('请先选择要创建的知识点');
             return;
@@ -9373,10 +9358,10 @@ window.handleRenameKeydown = function(event, input) {
                     currentPoint.id = response.knowledge_id; // 保存新创建的知识点ID
                     selectedCurrentItem.dataset.processed = 'true';
                     selectedCurrentItem.classList.add('opacity-50');
-                    selectedCurrentItem.classList.remove('ring-2', 'ring-primary');
+                    selectedCurrentItem.classList.remove('ring-2', 'ring-cl-primary');
                     
                     // 添加已处理标记
-                    const processedIcon = '<span class="material-icons-outlined text-green-600 ml-2">check_circle</span>';
+                    const processedIcon = '<span class="material-icons-outlined text-cl-secondary ml-2">check_circle</span>';
                     const iconContainer = selectedCurrentItem.querySelector('.flex');
                     if (iconContainer && !iconContainer.querySelector('.material-icons-outlined')) {
                         iconContainer.insertAdjacentHTML('beforeend', processedIcon);
@@ -9386,7 +9371,7 @@ window.handleRenameKeydown = function(event, input) {
                     const similarKnowledgeList = document.getElementById('similar-knowledge-list');
                     if (similarKnowledgeList) {
                         similarKnowledgeList.innerHTML = `
-                            <div class="text-center text-text-gray py-8">
+                            <div class="text-center text-cl-text-2 py-8">
                                 <span class="material-icons-outlined text-4xl mb-2">search</span>
                                 <p>请选择左侧知识点查看相似匹配</p>
                             </div>
@@ -9461,17 +9446,17 @@ window.handleRenameKeydown = function(event, input) {
         modal.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50';
         modal.innerHTML = `
             <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
-                <h3 class="text-lg font-semibold text-text-dark-brown mb-4">添加新科目</h3>
+                <h3 class="text-lg font-semibold text-cl-text mb-4">添加新科目</h3>
                 <div class="mb-4">
-                    <label class="block text-sm font-medium text-text-dark-brown mb-2">科目名称</label>
-                    <input type="text" id="new-subject-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" 
+                    <label class="block text-sm font-medium text-cl-text mb-2">科目名称</label>
+                    <input type="text" id="new-subject-input" class="w-full px-3 py-2 border border-cl-border rounded-lg focus:ring-2 focus:ring-cl-primary focus:border-transparent" 
                            placeholder="请输入科目名称">
                 </div>
                 <div class="flex justify-end space-x-3">
-                    <button class="cancel-btn px-4 py-2 text-text-gray border border-gray-300 rounded-lg hover:bg-gray-50">
+                    <button class="cancel-btn px-4 py-2 text-cl-text-2 border border-cl-border rounded-lg hover:bg-cl-bg">
                         取消
                     </button>
-                    <button class="confirm-btn px-4 py-2 bg-primary text-white rounded-lg hover:bg-green-600">
+                    <button class="confirm-btn px-4 py-2 bg-cl-primary text-white rounded-lg hover:bg-cl-secondary">
                         添加
                     </button>
                 </div>
@@ -9572,7 +9557,7 @@ window.handleRenameKeydown = function(event, input) {
         
         if (contentDiv) {
             contentDiv.innerHTML = `
-                <div class="text-center py-16 text-red-600">
+                <div class="text-center py-16 text-cl-danger">
                     <span class="material-icons-outlined text-6xl mb-4">error_outline</span>
                     <p class="text-lg font-medium mb-2">知识点提取失败</p>
                     <p class="text-sm">${message}</p>
@@ -9587,15 +9572,15 @@ window.handleRenameKeydown = function(event, input) {
         switch (importance) {
             case '高':
             case '重要':
-                return 'bg-red-100 text-red-800';
+                return 'bg-cl-danger-soft text-cl-danger';
             case '中':
             case '中等':
-                return 'bg-yellow-100 text-yellow-800';
+                return 'bg-cl-warning/15 text-cl-warning';
             case '低':
             case '一般':
-                return 'bg-green-100 text-green-800';
+                return 'bg-cl-secondary-soft text-cl-secondary';
             default:
-                return 'bg-gray-100 text-gray-800';
+                return 'bg-cl-bg text-cl-text';
         }
     }
 
@@ -9829,9 +9814,9 @@ window.handleRenameKeydown = function(event, input) {
         const relatedContent = document.getElementById('relatedContent');
         if (relatedContent) {
             relatedContent.innerHTML = `
-                <h4 class="font-semibold text-text-dark-brown mb-2">选中的学习内容：</h4>
+                <h4 class="font-semibold text-cl-text mb-2">选中的学习内容：</h4>
                 <div class="bg-white p-3 rounded border">
-                    <p class="text-sm text-text-dark-brown">${selectedText}</p>
+                    <p class="text-sm text-cl-text">${selectedText}</p>
                 </div>
             `;
         }
@@ -9846,7 +9831,7 @@ window.handleRenameKeydown = function(event, input) {
         // 重置答案历史
         const answerHistory = document.getElementById('answerHistory');
         if (answerHistory) {
-            answerHistory.innerHTML = '<p class="text-gray-500">暂无答题记录</p>';
+            answerHistory.innerHTML = '<p class="text-cl-text-3">暂无答题记录</p>';
         }
         
         // 隐藏AI评判按钮
@@ -9919,15 +9904,15 @@ window.handleRenameKeydown = function(event, input) {
         questionDisplay.innerHTML = `
             <div class="flex flex-col items-center justify-center py-8">
                 <div class="w-16 h-16 mb-4">
-                    <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-primary"></div>
+                    <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-cl-primary"></div>
                 </div>
                 <div class="text-center">
-                    <h4 class="text-lg font-semibold text-text-dark-brown mb-2">正在生成练习题目</h4>
-                    <p class="text-text-medium-brown mb-4">AI正在基于您选中的内容生成个性化练习题...</p>
-                    <div class="w-64 bg-gray-200 rounded-full h-2">
-                        <div class="bg-primary h-2 rounded-full animate-pulse" style="width: 60%"></div>
+                    <h4 class="text-lg font-semibold text-cl-text mb-2">正在生成练习题目</h4>
+                    <p class="text-cl-text-2 mb-4">AI正在基于您选中的内容生成个性化练习题...</p>
+                    <div class="w-64 bg-cl-border rounded-full h-2">
+                        <div class="bg-cl-primary h-2 rounded-full animate-pulse" style="width: 60%"></div>
                     </div>
-                    <p class="text-xs text-text-gray mt-2">预计需要10-30秒</p>
+                    <p class="text-xs text-cl-text-2 mt-2">预计需要10-30秒</p>
                 </div>
             </div>
         `;
@@ -9982,12 +9967,12 @@ window.handleRenameKeydown = function(event, input) {
         
         questionDisplay.innerHTML = `
             <div class="text-center py-8">
-                <div class="w-16 h-16 mx-auto mb-4 bg-red-100 rounded-full flex items-center justify-center">
-                    <span class="material-icons-outlined text-red-500 text-2xl">error</span>
+                <div class="w-16 h-16 mx-auto mb-4 bg-cl-danger-soft rounded-full flex items-center justify-center">
+                    <span class="material-icons-outlined text-cl-danger text-2xl">error</span>
                 </div>
-                <h4 class="text-lg font-semibold text-red-600 mb-2">生成失败</h4>
-                <p class="text-text-medium-brown mb-4">练习题目生成失败，请稍后重试</p>
-                <button onclick="retryQuestionGeneration()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-green-600 transition">
+                <h4 class="text-lg font-semibold text-cl-danger mb-2">生成失败</h4>
+                <p class="text-cl-text-2 mb-4">练习题目生成失败，请稍后重试</p>
+                <button onclick="retryQuestionGeneration()" class="px-4 py-2 bg-cl-primary text-white rounded-lg hover:bg-cl-secondary transition">
                     <span class="material-icons-outlined mr-1 text-sm">refresh</span>
                     重新生成
                 </button>
@@ -10009,7 +9994,7 @@ window.handleRenameKeydown = function(event, input) {
         if (!questionDisplay) return;
         
         questionDisplay.innerHTML = `
-            <div class="text-text-dark-brown leading-relaxed whitespace-pre-line">
+            <div class="text-cl-text leading-relaxed whitespace-pre-line">
                 ${questions}
             </div>
         `;
@@ -10024,7 +10009,7 @@ window.handleRenameKeydown = function(event, input) {
         // 重置答案历史
         const answerHistory = document.getElementById('answerHistory');
         if (answerHistory) {
-            answerHistory.innerHTML = '<p class="text-gray-500">暂无答题记录</p>';
+            answerHistory.innerHTML = '<p class="text-cl-text-3">暂无答题记录</p>';
         }
         
         showToast('练习题目生成完成，请开始答题', 'success');
@@ -10068,11 +10053,11 @@ window.handleRenameKeydown = function(event, input) {
         if (!answerHistory || currentPracticeData.answers.length === 0) return;
         
         const historyHtml = currentPracticeData.answers.map((answer, index) => `
-            <div class="border-l-4 border-primary pl-3 mb-3">
-                <p class="text-sm text-text-medium-brown mb-1">
+            <div class="border-l-4 border-cl-primary pl-3 mb-3">
+                <p class="text-sm text-cl-text-2 mb-1">
                     <strong>第${index + 1}次提交</strong> - ${answer.timestamp}
                 </p>
-                <p class="text-text-dark-brown">${answer.content}</p>
+                <p class="text-cl-text">${answer.content}</p>
             </div>
         `).join('');
         
@@ -10107,15 +10092,15 @@ window.handleRenameKeydown = function(event, input) {
         questionDisplay.innerHTML = `
             <div class="flex flex-col items-center justify-center py-8">
                 <div class="w-16 h-16 mb-4">
-                    <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-500"></div>
+                    <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-cl-primary"></div>
                 </div>
                 <div class="text-center">
-                    <h4 class="text-lg font-semibold text-text-dark-brown mb-2">AI正在评判答案</h4>
-                    <p class="text-text-medium-brown mb-4">正在分析您的答案并生成详细评判报告...</p>
-                    <div class="w-64 bg-gray-200 rounded-full h-2">
-                        <div class="bg-blue-500 h-2 rounded-full animate-pulse" style="width: 70%"></div>
+                    <h4 class="text-lg font-semibold text-cl-text mb-2">AI正在评判答案</h4>
+                    <p class="text-cl-text-2 mb-4">正在分析您的答案并生成详细评判报告...</p>
+                    <div class="w-64 bg-cl-border rounded-full h-2">
+                        <div class="bg-cl-primary-soft0 h-2 rounded-full animate-pulse" style="width: 70%"></div>
                     </div>
-                    <p class="text-xs text-text-gray mt-2">预计需要15-45秒</p>
+                    <p class="text-xs text-cl-text-2 mt-2">预计需要15-45秒</p>
                 </div>
             </div>
         `;
@@ -10224,12 +10209,12 @@ window.handleRenameKeydown = function(event, input) {
         const questionDisplay = document.getElementById('questionDisplay');
         if (!questionDisplay) return;
         
-        const progressBar = questionDisplay.querySelector('.bg-blue-500');
+        const progressBar = questionDisplay.querySelector('.bg-cl-primary-soft0');
         if (progressBar) {
             progressBar.style.width = `${progress}%`;
         }
         
-        const statusText = questionDisplay.querySelector('p.text-text-medium-brown');
+        const statusText = questionDisplay.querySelector('p.text-cl-text-2');
         if (statusText) {
             if (progress < 25) {
                 statusText.textContent = '正在分析您的答案内容...';
@@ -10251,12 +10236,12 @@ window.handleRenameKeydown = function(event, input) {
         
         questionDisplay.innerHTML = `
             ${originalContent}
-            <div class="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                <h4 class="font-semibold text-blue-800 mb-2">
+            <div class="mt-6 p-4 bg-cl-primary-soft border border-cl-border rounded-lg">
+                <h4 class="font-semibold text-cl-primary-hover mb-2">
                     <span class="material-icons-outlined mr-1">psychology</span>
                     AI评判结果
                 </h4>
-                <div class="text-blue-700 whitespace-pre-line">
+                <div class="text-cl-primary whitespace-pre-line">
                     ${evaluation}
                 </div>
             </div>
@@ -10269,14 +10254,14 @@ window.handleRenameKeydown = function(event, input) {
         
         questionDisplay.innerHTML = `
             ${originalContent}
-            <div class="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg">
+            <div class="mt-6 p-4 bg-cl-danger-soft border border-cl-danger/30 rounded-lg">
                 <div class="text-center">
-                    <div class="w-12 h-12 mx-auto mb-3 bg-red-100 rounded-full flex items-center justify-center">
-                        <span class="material-icons-outlined text-red-500">error</span>
+                    <div class="w-12 h-12 mx-auto mb-3 bg-cl-danger-soft rounded-full flex items-center justify-center">
+                        <span class="material-icons-outlined text-cl-danger">error</span>
                     </div>
-                    <h4 class="text-lg font-semibold text-red-600 mb-2">评判失败</h4>
-                    <p class="text-red-600 mb-4">AI评判过程中出现错误，请稍后重试</p>
-                    <button onclick="retryEvaluation()" class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition">
+                    <h4 class="text-lg font-semibold text-cl-danger mb-2">评判失败</h4>
+                    <p class="text-cl-danger mb-4">AI评判过程中出现错误，请稍后重试</p>
+                    <button onclick="retryEvaluation()" class="px-4 py-2 bg-cl-danger text-white rounded-lg hover:bg-cl-danger transition">
                         <span class="material-icons-outlined mr-1 text-sm">refresh</span>
                         重新评判
                     </button>
@@ -10446,7 +10431,7 @@ window.handleRenameKeydown = function(event, input) {
                     .replace(/^### (.*$)/gm, '<h3 style="color: #374151; font-size: 1.1em; font-weight: 600; margin: 12px 0 6px 0;">$1</h3>')
                     .replace(/^## (.*$)/gm, '<h2 style="color: #1f2937; font-size: 1.25em; font-weight: 600; margin: 14px 0 8px 0;">$1</h2>')
                     .replace(/^# (.*$)/gm, '<h1 style="color: #111827; font-size: 1.5em; font-weight: 700; margin: 12px 0 8px 0;">$1</h1>')
-                    .replace(/\*\*(.*?)\*\*/g, '<strong style="color: #2563eb; font-weight: 600;">$1</strong>')
+                    .replace(/\*\*(.*?)\*\*/g, '<strong style="color: #F97316; font-weight: 600;">$1</strong>')
                     .replace(/\*(.*?)\*/g, '<em>$1</em>')
                     .replace(/`(.*?)`/g, '<code style="background: #f3f4f6; padding: 0.125rem 0.25rem; border-radius: 0.25rem; font-family: monospace;">$1</code>')
                     .replace(/\n/g, '<br>');
@@ -10991,14 +10976,14 @@ window.handleRenameKeydown = function(event, input) {
             if (!el) return;
             if (interim) {
                 var live = el.querySelector('.p2-live');
-                if (!live) { live = document.createElement('div'); live.className = 'p2-live text-gray-400 italic text-sm'; el.appendChild(live); }
+                if (!live) { live = document.createElement('div'); live.className = 'p2-live text-cl-text-3 italic text-sm'; el.appendChild(live); }
                 live.textContent = text;
             } else {
                 var ph = el.querySelector('.p2-placeholder'); if (ph) ph.remove();
                 var lv = el.querySelector('.p2-live'); if (lv) lv.remove();
                 var row = document.createElement('div');
-                row.className = 'text-sm text-gray-800 py-1 border-b border-gray-100';
-                row.innerHTML = '<span class="text-xs text-gray-400 mr-2">' + new Date().toLocaleTimeString() + '</span>' + p2esc(text);
+                row.className = 'text-sm text-cl-text py-1 border-b border-cl-border';
+                row.innerHTML = '<span class="text-xs text-cl-text-3 mr-2">' + new Date().toLocaleTimeString() + '</span>' + p2esc(text);
                 el.appendChild(row);
                 el.scrollTop = el.scrollHeight;
             }
@@ -11045,7 +11030,7 @@ window.handleRenameKeydown = function(event, input) {
             var pick = await p2pickNote();
             if (!pick) { debugLog('未选择笔记，已取消录音'); return; }
             var el = document.getElementById('transcript-content');
-            if (el) el.innerHTML = '<div class="p2-placeholder text-center text-gray-400 py-4 text-sm">录制中，转写将实时显示…</div>';
+            if (el) el.innerHTML = '<div class="p2-placeholder text-center text-cl-text-3 py-4 text-sm">录制中，转写将实时显示…</div>';
             var ok = await llRec.start({
                 notePath: pick.path, noteName: pick.name,
                 source: (document.getElementById('p2-audio-source') || { value: 'loopback' }).value,
@@ -11239,26 +11224,26 @@ window.handleRenameKeydown = function(event, input) {
         <div class="practice-header">
             <div class="flex justify-between items-center mb-6 bg-white p-4 rounded-xl shadow-sm">
                 <div class="flex items-center space-x-4">
-                    <button id="practiceHistoryBtn" class="flex items-center text-text-gray hover:text-primary">
+                    <button id="practiceHistoryBtn" class="flex items-center text-cl-text-2 hover:text-cl-primary">
                         <span class="material-icons-outlined mr-1">history</span>
                         <span>练习历史</span>
                     </button>
                     <!-- v0.1.7：旧死面板中的「新练习/开始新练习」重复入口按钮已移除（出题唯一入口=右击→配置弹窗→考卷） -->
-                    <button id="savePracticeBtn" class="flex items-center text-text-gray hover:text-primary">
+                    <button id="savePracticeBtn" class="flex items-center text-cl-text-2 hover:text-cl-primary">
                         <span class="material-icons-outlined mr-1">save_alt</span>
                         <span>保存评估结果</span>
                     </button>
-                    <button id="errorBankBtn" class="flex items-center text-text-gray hover:text-primary">
+                    <button id="errorBankBtn" class="flex items-center text-cl-text-2 hover:text-cl-primary">
                         <span class="material-icons-outlined mr-1">rule_folder</span>
                         <span>错题入库</span>
                     </button>
                 </div>
                 <div class="flex items-center space-x-2">
-                    <div class="flex items-center text-sm text-text-medium-brown">
+                    <div class="flex items-center text-sm text-cl-text-2">
                         <span>练习ID:</span>
-                        <span id="practiceId" class="font-mono ml-2 p-1 bg-bg-light-gray rounded">—</span>
+                        <span id="practiceId" class="font-mono ml-2 p-1 bg-cl-bg rounded">—</span>
                     </div>
-                    <button id="closePracticeBtn" class="text-text-gray hover:text-red-500">
+                    <button id="closePracticeBtn" class="text-cl-text-2 hover:text-cl-danger">
                         <span class="material-icons-outlined">close</span>
                     </button>
                 </div>
@@ -11268,39 +11253,39 @@ window.handleRenameKeydown = function(event, input) {
         <div class="practice-body">
             <div class="flex-grow flex flex-col bg-white p-6 rounded-xl shadow-sm">
                 <div class="flex-grow mb-4 overflow-y-auto pr-2">
-                    <h3 class="text-lg font-semibold text-text-dark-brown mb-3">题目展示区</h3>
-                    <div id="questionDisplay" class="bg-bg-light-gray p-4 rounded-lg mb-4">
-                        <p class="text-text-dark-brown leading-relaxed">
+                    <h3 class="text-lg font-semibold text-cl-text mb-3">题目展示区</h3>
+                    <div id="questionDisplay" class="bg-cl-bg p-4 rounded-lg mb-4">
+                        <p class="text-cl-text leading-relaxed">
                             正在生成练习题目，请稍候...
                         </p>
                     </div>
-                    <h4 class="text-md font-semibold text-text-dark-brown mb-2">用户答案记录：</h4>
-                    <div id="answerHistory" class="space-y-3 text-sm text-text-medium-brown">
-                        <p class="text-gray-500">暂无答题记录</p>
+                    <h4 class="text-md font-semibold text-cl-text mb-2">用户答案记录：</h4>
+                    <div id="answerHistory" class="space-y-3 text-sm text-cl-text-2">
+                        <p class="text-cl-text-3">暂无答题记录</p>
                     </div>
                 </div>
                 <div class="mb-4">
-                    <h3 class="text-lg font-semibold text-text-dark-brown mb-3">答题区域</h3>
-                    <textarea id="practiceAnswer" class="w-full h-28 p-3 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary transition duration-200" placeholder="请在此输入你的答案..."></textarea>
-                    <p class="text-xs text-text-gray mt-1">💡 提示: 请仔细阅读题目，认真思考后再作答。</p>
+                    <h3 class="text-lg font-semibold text-cl-text mb-3">答题区域</h3>
+                    <textarea id="practiceAnswer" class="w-full h-28 p-3 border border-cl-border rounded-lg focus:ring-cl-primary focus:border-cl-primary transition duration-200" placeholder="请在此输入你的答案..."></textarea>
+                    <p class="text-xs text-cl-text-2 mt-1">💡 提示: 请仔细阅读题目，认真思考后再作答。</p>
                 </div>
                 <div class="mb-4">
                     <details class="group">
-                        <summary class="flex items-center justify-between cursor-pointer p-2 bg-bg-light-blue-gray rounded-lg hover:bg-gray-200">
-                            <h3 class="text-lg font-semibold text-text-dark-brown">相关学习内容</h3>
+                        <summary class="flex items-center justify-between cursor-pointer p-2 bg-cl-bg rounded-lg hover:bg-cl-primary-soft">
+                            <h3 class="text-lg font-semibold text-cl-text">相关学习内容</h3>
                             <span class="material-icons-outlined transition-transform duration-300 group-open:rotate-180">expand_more</span>
                         </summary>
-                        <div id="relatedContent" class="mt-3 p-4 bg-bg-light-green rounded-lg">
-                            <p class="text-text-dark-brown">基于选中的学习内容生成的练习题目</p>
+                        <div id="relatedContent" class="mt-3 p-4 bg-cl-secondary-soft rounded-lg">
+                            <p class="text-cl-text">基于选中的学习内容生成的练习题目</p>
                         </div>
                     </details>
                 </div>
             </div>
             <div class="mt-6 flex justify-end space-x-4">
-                <button id="submitAnswerBtn" class="px-6 py-2 rounded-lg text-white bg-primary hover:bg-green-600 transition shadow">
+                <button id="submitAnswerBtn" class="px-6 py-2 rounded-lg text-white bg-cl-primary hover:bg-cl-secondary transition shadow">
                     提交答案
                 </button>
-                <button id="evaluateBtn" class="px-6 py-2 rounded-lg text-white bg-blue-500 hover:bg-blue-600 transition shadow hidden">
+                <button id="evaluateBtn" class="px-6 py-2 rounded-lg text-white bg-cl-primary-soft0 hover:bg-cl-primary-hover transition shadow hidden">
                     AI评判
                 </button>
             </div>
@@ -11347,7 +11332,7 @@ window.handleRenameKeydown = function(event, input) {
 }
 
 .context-menu-item:hover .material-icons-outlined {
-    color: #4f46e5;
+    color: #F97316;
 }
 </style>
 

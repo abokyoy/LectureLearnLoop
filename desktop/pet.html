@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- 桌面陪学宠物渲染页（pet://local/pet.html）。透明窗 + WebGL 画布 + 头顶气泡 + 悬停工具条。
+     逻辑全在 pet_render.js；样式内联但走 <style>（本地小页，无 Tailwind 体系，禁止行内样式散落）。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪学宠物</title>
+<style>
+  /* 真透明背景（2026-11-29 九轮用户裁定）：二轮为「菜单出不来」铺的 alpha=1/255 整窗底色
+     已撤——真根因是 #stage 的 app-region:drag 吞事件（七轮已修）。恢复全透明后
+     Windows 分层窗对 alpha=0 像素天然 OS 命中穿透：人物不挡用户点击身后的屏幕；
+     人物本体/菜单/把手是不透明像素，悬停与点击照旧生效（脚部菜单区不受穿透影响）。 */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none; }
+  /* 角色区拖动改自绘（2026-11-28 用户实报：刚打开悬停/右键都没菜单，只有课堂说话时才有）：
+     原先 inset:0 整窗 app-region:drag 会结构性吞掉所有 DOM 鼠标事件（Electron drag 区
+     不派发 mouseenter/contextmenu，CDP 注入事件绕过 native 命中所以测试漏检），
+     hover/右键菜单全部失效。现 no-drag 让事件回页面，拖窗由 pet_render.js 自绘
+     （mousedown+setPosition，主进程钳屏，复用 dock 拖离→悬浮判定）。 */
+  #stage { position: absolute; inset: 0; -webkit-app-region: no-drag; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    /* Live2D 腿（Pixi canvas 挂载点）：与 #gl 互斥显示，铺满 stage，透明底由 OS 穿透 */
+    #l2d { position: absolute; inset: 0; display: none; }
+    #l2d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* 气泡位置由 pet_render.js 按人物头顶坐标计算并写 left/top（2026-11-28 用户裁定：
+     不再固定贴窗顶遮头）；此处只给基准样式，JS 未跑时藏顶角不碍事 */
+  #bubble { position: absolute; left: 0; top: 0;
+    max-width: 92%; padding: 7px 10px; border-radius: 12px; border-bottom-left-radius: 4px;
+    background: rgba(255, 255, 255, .93); border: 1px solid #E7E0D6; color: #44403C;
+    font-size: 12.5px; line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,.08);
+    opacity: 0; transition: opacity .25s; pointer-events: none; -webkit-app-region: no-drag;
+    overflow-wrap: break-word; }
+  #bubble.show { opacity: 1; }
+  /* 窗内实在摆不下时整体缩小一档（positionBubble 判定后加挂） */
+  #bubble.mini { max-width: 80%; padding: 5px 8px; font-size: 11px; }
+  /* 菜单元素常驻 DOM，只切透明度/指针；悬停或说话任一为真即显示（2026-11-28 用户裁定）
+     隐藏时 pointer-events:none，透明按钮不再误点 */
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 6px;
+    justify-content: center; padding: 6px 8px 8px; opacity: 0; pointer-events: none;
+    transition: opacity .2s;
+    background: linear-gradient(transparent, rgba(0,0,0,.06)); -webkit-app-region: no-drag; }
+  body.hover #bar, body.speaking #bar, body.menu-pin #bar { opacity: 1; pointer-events: auto; }
+  #bar button { border: 1px solid #E7E0D6; background: #FFFDF9; color: #57534E; border-radius: 9px;
+    font-size: 11.5px; padding: 4px 8px; cursor: pointer; }
+  #bar button:hover { border-color: #F59E0B; color: #B45309; }
+  #tip { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%);
+    font-size: 11px; color: #A8A29E; background: rgba(255,255,255,.85); border-radius: 8px;
+    padding: 3px 8px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #tip.show { opacity: 1; }
+  /* 右下角缩放把手（2026-11-29 用户要求「可以拖拽放大人物」）：随菜单一起出现；
+     拖拽由 pet_render.js 算目标尺寸发主进程（等比 260:300，1~2.5 倍，scale 持久化） */
+  #rz { position: absolute; right: 3px; bottom: 3px; width: 14px; height: 14px; border-radius: 50%;
+    border: 1px solid rgba(0,0,0,.18); background: rgba(255,255,255,.7); cursor: nwse-resize;
+    opacity: 0; pointer-events: none; transition: opacity .2s; -webkit-app-region: no-drag; }
+  body.hover #rz, body.speaking #rz, body.menu-pin #rz { opacity: .9; pointer-events: auto; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./pet_vendor/three.module.js",
+    "three/addons/loaders/GLTFLoader.js": "./pet_vendor/jsm/loaders/GLTFLoader.js",
+    "@pixiv/three-vrm": "./pet_vendor/three-vrm.module.min.js",
+    "@pixiv/three-vrm-animation": "./pet_vendor/three-vrm-animation.module.min.js",
+    "fflate": "./pet_vendor/fflate.module.js"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="stage"><canvas id="gl"></canvas><div id="l2d"></div></div>
+  <div id="bubble"></div>
+  <div id="tip"></div>
+  <div id="bar">
+    <button id="btnSwitch" title="在已导入的形象间切换">换形象</button>
+    <button id="btnPose" title="表演一个动作（挥手再见/思考/鼓掌/惊讶）">炫耀</button>
+    <button id="btnImport" title="导入 .vrm/.glb 或 Live2D（.model3.json/.zip）">导入</button>
+    <button id="btnMode" title="停靠 / 悬浮切换">停靠</button>
+    <button id="btnClose" title="本次会话收起（下次启动仍会出现）">收起</button>
+  </div>
+  <div id="rz" title="拖拽放大/缩小人物"></div>
+  <script type="module" src="./pet_render.js"></script>
+</body>
+</html>

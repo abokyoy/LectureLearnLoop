@@ -25,11 +25,11 @@
 @layer components {
   /* 主按钮：橙底白字（每屏至多 1 个） */
   .cl-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 h-10 px-5 rounded-clbtn bg-cl-primary text-white text-sm font-semibold border border-transparent shadow-cl hover:bg-cl-primary-hover transition-colors cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 h-10 px-5 rounded-clbtn bg-cl-primary text-white text-sm font-semibold border border-transparent whitespace-nowrap shadow-cl hover:bg-cl-primary-hover transition-colors cursor-pointer;
   }
   /* 次按钮：白底橙字橙边 */
   .cl-btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 h-10 px-5 rounded-clbtn bg-cl-surface text-cl-primary text-sm font-semibold border border-cl-primary/40 hover:bg-cl-primary-soft transition-colors cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 h-10 px-5 rounded-clbtn bg-cl-surface text-cl-primary text-sm font-semibold border border-cl-primary/40 whitespace-nowrap hover:bg-cl-primary-soft transition-colors cursor-pointer;
   }
   /* 卡片 */
   .cl-card {
@@ -80,9 +80,16 @@
   .cl-section-title {
     @apply text-[17px] font-semibold text-cl-text flex items-center gap-2;
   }
-  /* 空态 */
+  /* 空态（插画位规范见 DESIGN.md §7）：.cl-empty 自带圆形柯基插画（::before），
+     使用点只写引导语 + 行动按钮，禁止再放图标 svg（架构收敛：一处组件全站复用） */
   .cl-empty {
     @apply flex flex-col items-center justify-center gap-3 py-16 text-cl-text-2 text-sm;
+  }
+  .cl-empty::before {
+    content: "";
+    @apply block w-20 h-20 rounded-full shrink-0;
+    background: url('/static/images/corgi-empty.png') center / cover no-repeat;
+    box-shadow: 0 0 0 4px var(--cl-primary-soft);
   }
 }
 

@@ -292,8 +292,8 @@
         listTitle.textContent = title;
         if (!points.length) {
             listBox.innerHTML = '<div class="cl-empty">'
-                + '<svg class="w-10 h-10 text-cl-text-3" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-dog"/></svg>'
-                + '<p>这里还没有知识点</p><p class="text-xs text-cl-text-3">到「学 → 网课笔记」学习并提取知识点，或在上方「+ 新增知识点」手动录入</p></div>';
+                + '<p>这里还没有知识点</p><p class="text-xs text-cl-text-3">到「学 → 网课笔记」学习并提取知识点，或手动录入</p>'
+                + '<button class="cl-btn-ghost !h-9 !text-xs" onclick="document.getElementById(\'kb-add-btn\').click()">＋ 新增知识点</button></div>';
             return;
         }
         listBox.innerHTML = points.map(function (p) {
@@ -350,8 +350,8 @@
     function renderErrors(rows) {
         if (!rows.length) {
             listBox.innerHTML = '<div class="cl-empty">'
-                + '<svg class="w-10 h-10 text-cl-text-3" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-dog"/></svg>'
-                + '<p>该学科还没有错题</p><p class="text-xs text-cl-text-3">练习答错的题会自动收录，也可「+ 新增错题」手动录入（支持拍照上传自动识别）</p></div>';
+                + '<p>该学科还没有错题</p><p class="text-xs text-cl-text-3">练习答错的题会自动收录，也可手动录入（支持拍照上传自动识别）</p>'
+                + '<button class="cl-btn-ghost !h-9 !text-xs" onclick="document.getElementById(\'kb-add-btn\').click()">＋ 新增错题</button></div>';
             return;
         }
         listBox.innerHTML = rows.map(errorRow).join('');
@@ -433,8 +433,8 @@
             listTitle.textContent = '我的资料库（' + matList.length + '）';
             if (!matList.length) {
                 listBox.innerHTML = '<div class="cl-empty">'
-                    + '<svg class="w-10 h-10 text-cl-text-3" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-library"/></svg>'
-                    + '<p>还没有上传资料</p><p class="text-xs text-cl-text-3">上传 PDF / Markdown / TXT 资料，之后生成课程时可直接引用它作为学习依据</p></div>';
+                    + '<p>还没有上传资料</p><p class="text-xs text-cl-text-3">上传 PDF / Markdown / TXT 资料，之后生成课程时可直接引用它作为学习依据</p>'
+                    + '<button class="cl-btn-ghost !h-9 !text-xs" onclick="document.getElementById(\'kb-add-btn\').click()">＋ 上传资料</button></div>';
             } else {
                 listBox.innerHTML = matList.map(materialRow).join('');
             }

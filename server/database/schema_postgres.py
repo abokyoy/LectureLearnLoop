@@ -376,6 +376,42 @@ PG_TABLES = [
     """,
     "CREATE INDEX IF NOT EXISTS idx_mscene_course ON micro_scenes (course_id, seq)",
 
+    # ---- 课堂对话落库 + 结课总结（擦黑板结课轮 2026-12-01，用户诉求）----
+    # 黑板内存刻意不落库（临时草稿），但完整上课对话是「结课总结」的唯一原料，
+    # 必须在 /api/board/speech 侧持久化（进程重启/长课超出 400 条滚动缓冲也不丢）。
+    # lesson_key=本课键（未起课为空串行，结课按当前键取料）。seq 与内存 speech id 对齐。
+    """
+    CREATE TABLE IF NOT EXISTS board_speech (
+        id BIGSERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        lesson_key TEXT NOT NULL DEFAULT '',
+        seq BIGINT NOT NULL,                          -- 内存字幕发号（同 uid 单课内单调）
+        role TEXT NOT NULL,                           -- teacher | student
+        text TEXT NOT NULL,
+        created_time TEXT DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS'))
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_bspeech_lesson ON board_speech (user_id, lesson_key, seq)",
+    # 结课总结：一次擦黑板结课产一条（同 lesson_key 重结覆盖），后台线程写回。
+    # course_lesson_id 可空（目标导向课=课文笔记落点；自由/错题课=学科知识库）。
+    """
+    CREATE TABLE IF NOT EXISTS board_summaries (
+        id BIGSERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        lesson_key TEXT NOT NULL,
+        course_lesson_id BIGINT,
+        subject_name TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        outline_md TEXT NOT NULL DEFAULT '',          -- 本课提纲（按教学脉络分条）
+        questions_json TEXT NOT NULL DEFAULT '[]',    -- 学生问题+讲解要点整理 [{q,a}]
+        status TEXT NOT NULL DEFAULT 'pending',       -- pending | ready | error
+        error_note TEXT,
+        created_time TEXT DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')),
+        updated_time TEXT DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS'))
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_bsummary_lesson ON board_summaries (user_id, lesson_key)",
+
     # ---- 目标导向学习（体系化课程，2026-11-11；设计 docs/superpowers/specs/2026-11-11-goal-driven-learning-design.md）----
     """
     CREATE TABLE IF NOT EXISTS learning_goals (
@@ -561,7 +597,7 @@ MAIN_TABLES = [
     "error_questions", "notes", "knowledge_point_sources",
     "error_proficiency_history", "kp_proficiency_history", "memory_cards",
     "favorite_questions", "knowledge_mindmaps", "learning_paths",
-    "micro_courses", "micro_scenes",
+    "micro_courses", "micro_scenes", "board_speech", "board_summaries",
     "learning_goals", "course_modules", "course_lessons", "course_tests", "course_attempts",
     "lesson_notes", "lesson_extracts", "materials", "goal_materials",
 ]

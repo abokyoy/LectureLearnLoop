@@ -105,3 +105,44 @@ contextBridge.exposeInMainWorld('llNotePickerSel', {
   choose: (sel) => ipcRenderer.send('notepicker:choose', sel),
   cancel: () => ipcRenderer.send('notepicker:choose', null),
 });
+
+// 桌面陪学宠物（2026-11-28，pet://local 页专用）：纯展示最小桥。
+// 只读事件 + 形象管理；语音控制能力一律不暴露（主进程 handler 另有 sender 闸，
+// 远程主窗即使拿到同名桥也会被拒）。testInject 仅主进程 LL_PET_TEST=1 时生效。
+contextBridge.exposeInMainWorld('llPet', {
+  /** 订阅首屏初始化：cb({model, mode, models}) */
+  onInit: (cb) => {
+    const l = (_e, p) => cb(p);
+    ipcRenderer.on('pet:init', l);
+    return () => ipcRenderer.removeListener('pet:init', l);
+  },
+  /** 订阅驱动事件：cb({kind:'expr|bubble|level|silence|barge|switch|mode|lesson', ...}) */
+  onEvt: (cb) => {
+    const l = (_e, p) => cb(p);
+    ipcRenderer.on('pet:evt', l);
+    return () => ipcRenderer.removeListener('pet:evt', l);
+  },
+  list: () => ipcRenderer.invoke('pet:list'),
+  /** 页监听就绪后反向握手：主进程收到才推 pet:init（避开 did-finish-load 早于 ESM 订阅的竞态） */
+  booted: () => ipcRenderer.invoke('pet:booted'),
+  activate: (id) => ipcRenderer.invoke('pet:activate', id),
+  importModel: () => ipcRenderer.invoke('pet:import'),
+  setMode: (m) => ipcRenderer.invoke('pet:mode', m),
+  /** 自绘拖动：上报屏幕坐标增量（渲染层 rAF 合帧后发，主进程钳屏后 setPosition） */
+  dragMove: (dx, dy) => ipcRenderer.send('pet:drag-move', dx, dy),
+  /** 拖把手缩放：上报目标宽高（主进程等比钳位 1~2.5x 并持久化 scale） */
+  resize: (w, h) => ipcRenderer.send('pet:resize', w, h),
+  close: () => ipcRenderer.invoke('pet:close'),
+  setBoot: (on) => ipcRenderer.invoke('pet:boot', on),
+  testInject: (evt) => ipcRenderer.invoke('pet:test-inject', evt),
+});
+
+// 设置页专用（主窗）：桌面宠物面板控制（2026-11-28）。与宠物窗的 llPet 分开：
+// 走独立通道 pet:ctl，主进程只认 sender=主窗；语音/形象导入能力不从这里暴露。
+contextBridge.exposeInMainWorld('llPetCtl', {
+  status: () => ipcRenderer.invoke('pet:ctl', 'status'),
+  show: () => ipcRenderer.invoke('pet:ctl', 'show'),
+  hide: () => ipcRenderer.invoke('pet:ctl', 'hide'),
+  setMode: (m) => ipcRenderer.invoke('pet:ctl', 'mode', m),
+  setBoot: (on) => ipcRenderer.invoke('pet:ctl', 'boot', on),
+});

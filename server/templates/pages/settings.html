@@ -252,6 +252,43 @@
         <div id="xzm-msg"></div>
     </div>
 
+    <!-- ============ 桌面宠物（仅 Electron 桌面版，2026-11-28） ============ -->
+    <div class="cl-card p-6 space-y-4">
+        <div class="cl-section-title">
+            <svg class="w-4 h-4 text-cl-primary" aria-hidden="true"><use href="/static/icons/lucide-sprite.svg#li-dog"/></svg>
+            桌面宠物
+        </div>
+        <p class="text-[13px] text-cl-text-2 leading-relaxed">
+            宠物就是贴在主窗口右下角的陪学小形象：老师讲课时它会做表情、对口型、弹字幕气泡；
+            按住它拖离窗口，就能变成常驻桌面的悬浮宠物。这里可以随时把它<b class="text-cl-text">再唤出来或收起</b>。
+        </p>
+        <div class="rounded-clbtn bg-cl-primary-soft px-4 py-3 flex items-center gap-3 flex-wrap text-[13px]">
+            <span class="w-2.5 h-2.5 rounded-full flex-none" id="pet-dot" style="background:#9ca3af"></span>
+            <span id="pet-state" class="font-medium text-cl-text">检查中…</span>
+        </div>
+        <div id="pet-web-hint" class="rounded-clbtn bg-cl-primary-soft text-cl-text-2 text-[13px] px-4 py-3 leading-relaxed hidden">
+            桌面宠物仅在<b class="text-cl-text">桌面版客户端</b>可用，请用电脑上的桌面版打开。
+        </div>
+        <div id="pet-controls" class="space-y-4 hidden">
+            <div class="flex items-center gap-3 flex-wrap">
+                <button type="button" class="cl-btn-primary" id="pet-show-btn">唤出宠物</button>
+                <button type="button" id="pet-hide-btn"
+                    class="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-clbtn bg-cl-surface text-cl-text text-sm font-semibold border border-cl-border hover:bg-cl-primary-soft transition-colors cursor-pointer">收起宠物</button>
+            </div>
+            <label class="inline-flex items-center gap-3 cursor-pointer">
+                <input type="checkbox" id="pet-float" class="peer sr-only">
+                <span class="w-10 h-6 rounded-full bg-cl-border relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:rounded-full after:bg-white after:shadow after:transition-all peer-checked:bg-cl-primary peer-checked:after:translate-x-4"></span>
+                <span class="text-sm text-cl-text-2">桌面悬浮（关闭时贴回主窗口右下角）</span>
+            </label>
+            <label class="inline-flex items-center gap-3 cursor-pointer">
+                <input type="checkbox" id="pet-boot" class="peer sr-only" checked>
+                <span class="w-10 h-6 rounded-full bg-cl-border relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:rounded-full after:bg-white after:shadow after:transition-all peer-checked:bg-cl-primary peer-checked:after:translate-x-4"></span>
+                <span class="text-sm text-cl-text-2">打开软件时自动唤出宠物</span>
+            </label>
+        </div>
+        <div id="pet-msg"></div>
+    </div>
+
     <!-- 保存按钮（总结/日志设置） -->
     <div class="flex items-center justify-end gap-4">
         <span id="st-save-msg" class="text-[13px] text-cl-text-3"></span>
@@ -634,6 +671,67 @@
         });
     }
 
+    // ==================== 桌面宠物（仅桌面版，走主进程 pet:ctl 主窗闸门） ====================
+    var petTk = 0;
+    var elPetDot = $('pet-dot'), elPetState = $('pet-state'),
+        elPetWebHint = $('pet-web-hint'), elPetControls = $('pet-controls'),
+        elPetShowBtn = $('pet-show-btn'), elPetHideBtn = $('pet-hide-btn'),
+        elPetFloat = $('pet-float'), elPetBoot = $('pet-boot'), elPetMsg = $('pet-msg');
+
+    function renderPet(st) {
+        if (!st || st.ok === false) {
+            if (st && st.error) msg(elPetMsg, '操作失败：' + st.error, false);
+            return;
+        }
+        elPetDot.style.background = st.open ? '#22c55e' : '#9ca3af';
+        elPetState.textContent = st.open
+            ? (st.mode === 'float' ? '宠物正在桌面上（悬浮模式）' : '宠物正贴在主窗口右下角')
+            : '宠物当前已收起（点「唤出宠物」可立即带回）';
+        elPetShowBtn.disabled = !!st.open;
+        elPetHideBtn.disabled = !st.open;
+        elPetFloat.checked = st.open && st.mode === 'float';
+        elPetBoot.checked = st.enabled !== false;
+    }
+    function loadPetStatus(my) {
+        window.llPetCtl.status().then(function (st) {
+            if (my !== petTk) return;
+            renderPet(st);
+        }).catch(function () { /* 静默：不阻塞设置页其它区块 */ });
+    }
+    function petAct(fn, okText) {
+        fn().then(function (st) {
+            if (st === null || st === undefined) { msg(elPetMsg, '宠物通道不可用', false); return; }
+            if (st.ok === false) { msg(elPetMsg, '操作失败：' + (st.error || ''), false); return; }
+            renderPet(st);
+            if (okText) msg(elPetMsg, okText, true);
+        }).catch(function (e) { msg(elPetMsg, '操作异常：' + e.message, false); });
+    }
+    function initPetPanel() {
+        if (!window.llPetCtl) {
+            // 网页版/旧壳：无桌面桥，只留说明，不报错
+            elPetWebHint.classList.remove('hidden');
+            elPetState.textContent = '当前不是桌面版环境';
+            elPetDot.style.background = '#9ca3af';
+            return;
+        }
+        elPetControls.classList.remove('hidden');
+        loadPetStatus(++petTk);
+        elPetShowBtn.addEventListener('click', function () {
+            petAct(function () { return window.llPetCtl.show(); }, '宠物已唤出，就在主窗口右下角');
+        });
+        elPetHideBtn.addEventListener('click', function () {
+            petAct(function () { return window.llPetCtl.hide(); }, '已收起；若开着自启，下次启动还会回来');
+        });
+        elPetFloat.addEventListener('change', function () {
+            var m = elPetFloat.checked ? 'float' : 'dock';
+            petAct(function () { return window.llPetCtl.setMode(m); }, '');
+        });
+        elPetBoot.addEventListener('change', function () {
+            var on = elPetBoot.checked;
+            petAct(function () { return window.llPetCtl.setBoot(on); }, on ? '下次打开软件会自动唤出宠物' : '下次打开软件不再自动唤出宠物');
+        });
+    }
+
     // ==================== 初始化 ====================
     function init() {
         loadCredits(++creditTk);
@@ -652,6 +750,7 @@
         elXdRecheckBtn.addEventListener('click', doRecheck);
         elXdUnbindBtn.addEventListener('click', doUnbind);
         elXdPendingUnbindBtn.addEventListener('click', doUnbind);
+        initPetPanel();
     }
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); }
     else { init(); }

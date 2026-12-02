@@ -36,3 +36,44 @@ server/tests/r9_out.txt
 
 # 外部克隆的技能参考库（teachable-figures 等，MIT/CC BY，可随时重拉，不入库）
 skills/
+
+# ===== 调试/临时产物（2026-12-02 清理，供跨机开发不污染仓库）=====
+# 根目录一次性调试脚本与评审留痕（纯下划线前缀）
+/_*
+/_tmp_review/
+# 根目录评审 diff / 输出 / 截图 / 打包残留
+/review*.txt
+/review*.diff
+/integ*.txt
+/integ*.diff
+/diff_*.txt
+/screenshot_*.png
+/port_forward_*.png
+/AgentWorkPrinciples.zip
+# 根目录游离 npm 锁文件（无根 package.json，来自临时安装）
+/package-lock.json
+# 局域网小智设备探针页（含 PIN/密钥，且非项目源码）
+router_points/
+# 浏览器测试 profile 目录（Playwright/Chrome userData）
+server/tests/_p*_profile_*/
+# server 根目录下的运行输出与日志
+/server/_*
+/server/boot_err*.log
+# 各类一次性测试输出（保留真实断言脚本 *_assert*.js / test_*.py / *_seed.json，只排产物）
+server/tests/*_result.txt
+server/tests/*_result.json
+server/tests/*_out.txt
+server/tests/*_out.json
+server/tests/*_out.log
+server/tests/*.jpg
+server/tests/_lp_*.txt
+server/tests/_lp_tree_data.json
+server/tests/_tmp_*
+server/tests/_vd_editor_result.json
+server/tests/_nb_browser_result.json
+server/tests/_glm_e2e_out.json
+server/tests/_diag*_result.txt
+server/tests/_patch_*.py
+server/tests/_probe_*
+server/tests/_tidy_verify*
+server/tests/_v028_*

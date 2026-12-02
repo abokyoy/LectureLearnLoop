@@ -20,6 +20,9 @@ const ICONS = [
   'folder-plus', 'file-plus', 'eye', 'save', 'circle', 'square', 'panel-left-close', 'folder-open', 'sparkle',
   // 微课四期 A1 逐段聚光灯播放
   'play', 'pause',
+  // 脑图练习页本地化轮（去 CDN/Material Icons）
+  'folder', 'edit', 'home', 'star', 'award', 'zap',
+  'maximize', 'minimize', 'flask-conical', 'palette', 'globe',
 ];
 
 const SRC_DIR = path.join(__dirname, 'node_modules', 'lucide-static', 'icons');

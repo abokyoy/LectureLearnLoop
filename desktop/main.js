@@ -4,12 +4,13 @@
  * P2：主窗口加载 Flask 服务端页面。
  * P4：悬浮录音窗（/overlay）、Deepgram 流式 WS 代理（asr_proxy）、框选截屏。
  */
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, Menu, net } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, Menu, net, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const asr = require('./asr_proxy');
 const xzVoice = require('./xz_voice');
 const xzSpeech = require('./xz_speech');
+const petMod = require('./pet_bridge');
 
 // 服务器地址：环境变量 > 随附 server_url.txt（与 main.js 同目录或 resources 下，打包时写入）> 本地默认 127.0.0.1:9992
 // 不依赖 app.isPackaged（win-unpacked 目录注入方式下其判定不可靠），直接按文件存在性解析
@@ -47,6 +48,10 @@ let serverDownRetries = 0;
 let asrSession = null; // {send, close}
 let voiceWindow = null;   // 电脑小智语音窗（协议/编解码在主进程，此窗只采集/播放/UI）
 let xzEngine = null;      // XzVoiceEngine 实例
+let pet = null;           // 桌面陪学宠物桥（2026-11-28，纯展示旁路，见 pet_bridge.js）
+
+// pet:// 特权方案必须在 app ready 之前注册（Chromium 硬约束）
+petMod.registerScheme(protocol);
 
 function loadServerPage(win) {
   win.loadURL(SERVER_BASE + '/').catch(() => { /* did-fail-load 里统一处理 */ });
@@ -88,7 +93,7 @@ function createMainWindow() {
   mainWindow.webContents.on('did-finish-load', () => { serverDownRetries = 0; });
 
   loadServerPage(mainWindow);
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('closed', () => { mainWindow = null; if (pet) pet.onMainWindowClosed(); });
 }
 
 /* ------------------------------------------------------- 登录态跨窗口同步 */
@@ -436,6 +441,8 @@ function setupXzVoice() {
     windowOps: {
       send: (ch, payload) => {
         if (voiceWindow && !voiceWindow.isDestroyed()) voiceWindow.webContents.send('xz:' + ch, payload);
+        // 宠物旁路（2026-11-28）：只吃 play/hold/flush 算音量，内部吞错不影响主链
+        if (pet) { try { pet.onWindowMsg(ch, payload); } catch (e) {} }
       },
     },
     onEvent: (evt) => {
@@ -451,6 +458,8 @@ function setupXzVoice() {
         fs.appendFileSync(path.join(app.getPath('userData'), 'xz_voice_events.log'),
           JSON.stringify({ ts: new Date().toISOString(), evt }) + '\n');
       } catch (e) { /* 日志失败不断链 */ }
+      // 宠物旁路（情绪/逐句字幕/打断事件 → 表情/气泡/闭嘴）
+      if (pet) { try { pet.onEngineEvent(evt); } catch (e) {} }
     },
   });
 }
@@ -477,9 +486,34 @@ app.whenReady().then(() => {
 
   ipcMain.handle('app:getServerBase', () => SERVER_BASE);
 
+  // 宠物资源协议（pet://local 静态页 + pet://local/models 形象库）与窗体启动
+  petMod.mountProtocol({
+    protocol, net,
+    rootDir: __dirname,
+    petsDir: path.join(app.getPath('userData'), 'pets'),
+    log: (w, d) => { console.log('[pet-protocol]', w, d); },
+  });
+
   setupXzVoice();
 
   createMainWindow();
+
+  pet = petMod.createPetBridge({
+    electron: { app, BrowserWindow, ipcMain, dialog: require('electron').dialog, screen },
+    getMainWindow: () => mainWindow,
+    frameRms: xzVoice.frameRms,
+    configDir: app.getPath('userData'),
+    rootDir: __dirname,
+    testMode: process.env.LL_PET_TEST === '1',
+  });
+  pet.start();
+
+  // 设置页「桌面宠物」面板入口（2026-11-28）：只收主窗 invoke（宠物窗自有 pet:* 闸不变），
+  // 远程页面即使preload共享同名桥，sender 不是当前主窗也一律 null。
+  ipcMain.handle('pet:ctl', (e, op, arg) => {
+    if (!mainWindow || mainWindow.isDestroyed() || e.sender !== mainWindow.webContents) return null;
+    return pet ? pet.control(op, arg) : { ok: false, error: '宠物模块未初始化' };
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
@@ -487,6 +521,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (pet) { try { pet.destroy(); } catch (e) {} pet = null; }
   if (asrSession) { try { asrSession.close(); } catch (e) {} asrSession = null; }
   if (xzEngine) { try { xzEngine.dispose(); } catch (e) {} xzEngine = null; }
   if (process.platform !== 'darwin') app.quit();

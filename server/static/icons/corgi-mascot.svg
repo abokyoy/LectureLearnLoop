@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="柯基">
+  <!-- 柯基吉祥物：坐姿，品牌橙 + 奶油胸 + 薄荷项圈，透明底 -->
+  <!-- 尾巴 -->
+  <path d="M92 92c8-2 12-8 11-15-1 5-5 8-10 8z" fill="#EA6C0B"/>
+  <!-- 身体 -->
+  <path d="M60 58c-17 0-27 12-27 28 0 10 6 16 27 16s27-6 27-16c0-16-10-28-27-28z" fill="#F97316"/>
+  <!-- 胸毛（奶油） -->
+  <path d="M60 66c-8 0-13 8-13 18 0 8 5 13 13 13s13-5 13-13c0-10-5-18-13-18z" fill="#FDF3E7"/>
+  <!-- 后腿/爪 -->
+  <ellipse cx="43" cy="100" rx="8" ry="5" fill="#EA6C0B"/>
+  <ellipse cx="77" cy="100" rx="8" ry="5" fill="#EA6C0B"/>
+  <!-- 前爪 -->
+  <ellipse cx="52" cy="102" rx="6" ry="4" fill="#FDF3E7"/>
+  <ellipse cx="68" cy="102" rx="6" ry="4" fill="#FDF3E7"/>
+  <!-- 耳朵 -->
+  <path d="M40 34c-4-10-2-16 2-16 3 0 8 6 10 13z" fill="#F97316"/>
+  <path d="M80 34c4-10 2-16-2-16-3 0-8 6-10 13z" fill="#F97316"/>
+  <path d="M42 32c-2-6-1-9 1-9 2 0 4 4 5 8z" fill="#FDBA74"/>
+  <path d="M78 32c2-6 1-9-1-9-2 0-4 4-5 8z" fill="#FDBA74"/>
+  <!-- 头 -->
+  <path d="M60 26c-14 0-22 9-22 20 0 12 9 20 22 20s22-8 22-20c0-11-8-20-22-20z" fill="#F97316"/>
+  <!-- 面部奶油区 -->
+  <path d="M60 40c-7 0-11 5-11 11 0 8 5 13 11 13s11-5 11-13c0-6-4-11-11-11z" fill="#FDF3E7"/>
+  <!-- 眼 -->
+  <circle cx="52" cy="44" r="2.6" fill="#292524"/>
+  <circle cx="68" cy="44" r="2.6" fill="#292524"/>
+  <circle cx="52.9" cy="43.1" r="0.8" fill="#fff"/>
+  <circle cx="68.9" cy="43.1" r="0.8" fill="#fff"/>
+  <!-- 鼻 -->
+  <path d="M60 52c-2.4 0-4 1.5-4 3.2 0 1.6 1.8 2.8 4 2.8s4-1.2 4-2.8c0-1.7-1.6-3.2-4-3.2z" fill="#292524"/>
+  <!-- 嘴 -->
+  <path d="M60 58v3M60 61c-2 2-5 2-6 0M60 61c2 2 5 2 6 0" stroke="#292524" stroke-width="1.4" stroke-linecap="round"/>
+  <!-- 腮红 -->
+  <ellipse cx="45" cy="51" rx="3" ry="1.8" fill="#FDBA74" opacity="0.7"/>
+  <ellipse cx="75" cy="51" rx="3" ry="1.8" fill="#FDBA74" opacity="0.7"/>
+  <!-- 薄荷项圈 -->
+  <path d="M44 62c4 4 28 4 32 0" stroke="#10B981" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="60" cy="67" r="3" fill="#10B981"/>
+  <circle cx="60" cy="67" r="1.2" fill="#E7F8F1"/>
+</svg>
