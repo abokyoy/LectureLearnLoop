@@ -31,7 +31,7 @@ LectureLearnLoop（柯基学习小助手）是 AI 驱动的个人学习系统，
 
 ## Operating Context
 
-- 本机 Flask 服务（默认端口 5000，worktree 并行时 5001+），浏览器或 Electron 壳访问
+- 本机 Flask 服务（默认端口 9992，worktree 并行时 9993+），浏览器或 Electron 壳访问
 - 桌面端：Electron 主窗口 + 桌宠窗口（VRM/精灵图）
 - 语音交互：浏览器 TTS 与小小智语音设备；黑板课堂为实时上课界面（板书逐句上板、口播、擦黑板结课）
 - 资料入口：PDF/图片 OCR 导入、网课音频转写、知识库管理

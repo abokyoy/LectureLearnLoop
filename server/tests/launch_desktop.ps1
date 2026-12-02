@@ -17,7 +17,7 @@ if ($existing) {
 }
 
 # Flask 端口确认
-$c = Get-NetTCPConnection -LocalPort 6001 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-$log += "FLASK_6001_PID=$(if ($c) { $c.OwningProcess } else { 'NONE' })"
+$c = Get-NetTCPConnection -LocalPort 9992 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+$log += "FLASK_9992_PID=$(if ($c) { $c.OwningProcess } else { 'NONE' })"
 
 $log -join "`n" | Set-Content -Path $out -Encoding UTF8

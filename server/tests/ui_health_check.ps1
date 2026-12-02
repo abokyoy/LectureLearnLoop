@@ -1,7 +1,7 @@
-# 环境健康检查：端口 6001（server）/ 9222（Electron CDP）
+# 环境健康检查：端口 9992（server）/ 9222（Electron CDP）
 $ErrorActionPreference = 'SilentlyContinue'
 $out = @()
-foreach ($port in 6001, 9222, 5000) {
+foreach ($port in 9992, 9222) {
   $up = Test-NetConnection -ComputerName 127.0.0.1 -Port $port -InformationLevel Quiet
   $out += "port_${port}=$up"
 }

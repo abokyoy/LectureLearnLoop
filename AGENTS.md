@@ -58,7 +58,7 @@ Agent 必须知道以下文档的存在，并在相关任务前主动查阅：
 检查清单：
 □ Git 代理是否可达（若配置了 http.proxy）
 □ Python 虚拟环境是否激活
-□ 端口是否空闲（5000 等）
+□ 端口是否空闲（9992 等）
 □ 上一次执行是否有残留进程
 ```
 
@@ -215,7 +215,7 @@ Agent 需要持续维护对环境状态的意识：
 
 ```powershell
 # 检查端口是否空闲
-Test-NetConnection -ComputerName localhost -Port 5000 -InformationLevel Quiet
+Test-NetConnection -ComputerName localhost -Port 9992 -InformationLevel Quiet
 # 检查 git 是否可达（无代理）
 git -c http.proxy='' -c https.proxy='' ls-remote https://github.com/abokyoy/LectureLearnLoop.git HEAD
 ```
@@ -362,7 +362,7 @@ git branch -d feat/<任务名>
 ### 13.2 分支与环境纪律
 
 1. 每个并行任务一个 `feat/<功能名>` 分支，粒度小而聚焦，频繁提交；分支之间不得互相依赖未合并的代码
-2. 各 worktree 独立运行环境：Flask 端口错开分配（5001、5002……），Electron 测试进程各自独立，避免 localhost 端口冲突
+2. 各 worktree 独立运行环境：Flask 端口错开分配（9993、9994……），Electron 测试进程各自独立，避免 localhost 端口冲突
 3. 共用本机 PostgreSQL 时，并行任务的测试数据必须使用独立的测试用户/测试科目隔离，禁止污染正式数据；破坏性验证只在测试数据上进行
 4. 冲突热点文件（侧边栏菜单、routes_pages 路由表、api.js 桥方法清单）由各分支各自追加，合并时由集成方集中串行解冲；追加式修改优于穿插式修改
 

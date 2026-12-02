@@ -57,8 +57,7 @@ Copy-Item server/.env.example server/.env
 #   PG_PASSWORD=<本机 PostgreSQL 密码>       ← 连数据库；后端 DB 强制 PostgreSQL
 #   VL_API_KEY=<硅基流动密钥>               ← 错题智能分析的视觉大模型（api.siliconflow.cn）
 
-# 【必须改】SERVER_PORT=9992
-#   config.py 默认就是 9992，但 .env.example 模板写的是 6001，复制后不改会跑成 6001
+# SERVER_PORT=9992（.env.example 模板已直接写 9992，与 config.py 默认一致，复制即用）
 
 # 注：DB_BACKEND 在 config.py 里写死为 postgres，不是 .env 项，设了也没用
 

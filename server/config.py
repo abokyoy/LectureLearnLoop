@@ -119,14 +119,19 @@ def load_config() -> dict:
     LLM 提供商由 llm_provider 键决定（runtime_config.json 可覆盖，2026-11-17 起系统槽位为 GLM Coding Plan）；
     单一提供商、失败直接报错、不做降级链。
     """
+    # 兼容旧变量名 DEEPSEEK_BASE_URL：DEEPSEEK_API_URL 未设或为空时，由 base 派生完整端点
+    _deepseek_base = os.getenv("DEEPSEEK_BASE_URL", "")
+    _deepseek_api_url_default = (
+        _deepseek_base.rstrip("/") + "/v1/chat/completions"
+        if _deepseek_base
+        else "https://api.deepseek.com/v1/chat/completions"
+    )
     cfg = {
         "llm_provider": "DeepSeek",
         # DeepSeek
         "deepseek_api_key": os.getenv("DEEPSEEK_API_KEY", ""),
         "deepseek_model": os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
-        "deepseek_api_url": os.getenv(
-            "DEEPSEEK_API_URL", "https://api.deepseek.com/v1/chat/completions"
-        ),
+        "deepseek_api_url": os.getenv("DEEPSEEK_API_URL") or _deepseek_api_url_default,
         # 其余提供商键保留为空，防止旧代码 KeyError（今晚不会用到它们）
         "gemini_api_key": "",
         "gemini_model": "",
